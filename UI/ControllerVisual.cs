@@ -9,25 +9,23 @@ namespace GCPad.UI;
 /// Live GameCube controller illustration in the classic indigo colorway,
 /// drawn in code (no copyrighted assets).
 ///
-/// Layout transcribed 1:1 from the upstream app's illustration, which nails
-/// the DOL-003 proportions: bold dark outlines on everything, big lobes that
-/// fill the canvas, a light-gray octagon plate under the grooved stick cap,
-/// a circular D-pad well with arrow glyphs, a raised ring around A, and a
-/// yellow octagon base under the C-stick. Design space = 520×440, matching
-/// the reference so coordinates copy straight across.
-///
-/// Everything animates from real input at 60 FPS: stick caps deflect, buttons
-/// pop and glow, trigger bars fill, player LEDs blink while connecting, and
-/// the whole controller dims when disconnected.
+/// Two layers, as any sane controller overlay does it:
+///  • The SHELL — silhouette as one closed bezier path (right half defined,
+///    left half mirrored, so it's perfectly symmetric), gradient-shaded, plus
+///    every static recess (stick plate, D-pad well, A ring, C base). Rendered
+///    once into a cached bitmap, rebuilt only on resize.
+///  • The DYNAMIC layer — stick caps, buttons, trigger fills, LEDs — stamped
+///    on top each frame at 60 FPS from live input: caps deflect, buttons pop
+///    and glow, bars fill. Disconnection dims everything with a scrim.
 ///
 /// All text uses Graphics.DrawString — TextRenderer ignores GDI+ transforms.
 /// </summary>
 public sealed class ControllerVisual : Control
 {
-    // ── Palette sampled from the reference illustration ──
+    // ── Palette (indigo DOL-003) ──
     private static readonly Color Outline = Color.FromArgb(22, 20, 42);
     private static readonly Color BodyColor = Color.FromArgb(85, 81, 126);
-    private static readonly Color BodyRaised = Color.FromArgb(101, 97, 148);
+    private static readonly Color BodyRaised = Color.FromArgb(103, 99, 150);
     private static readonly Color BarColor = Color.FromArgb(46, 43, 82);
     private static readonly Color ChipColor = Color.FromArgb(64, 61, 102);
     private static readonly Color ChipIcon = Color.FromArgb(154, 150, 196);
@@ -50,6 +48,14 @@ public sealed class ControllerVisual : Control
 
     private const float DesignW = 520f, DesignH = 440f;
 
+    // Fixed element anchors (shared by shell bake + dynamic layer).
+    private static readonly PointF StickCenter = new(130, 168);
+    private const float StickPlateRadius = 76, StickCapRadius = 50;
+    private static readonly PointF DpadCenter = new(185, 285);
+    private static readonly PointF ACenter = new(425, 158);
+    private static readonly PointF CCenter = new(345, 282);
+    private const float COctRadius = 46, CCapRadius = 28;
+
     private static readonly StringFormat Centered = new()
     {
         Alignment = StringAlignment.Center,
@@ -60,6 +66,8 @@ public sealed class ControllerVisual : Control
     private readonly Dictionary<GcButtons, float> _pressGlow = new();
 
     private ControllerSession? _session;
+    private Bitmap? _shellCache;
+    private Size _shellCacheSize;
 
     // Display state, lerped toward live input for smooth motion.
     private float _lx, _ly, _rx, _ry;
@@ -129,16 +137,7 @@ public sealed class ControllerVisual : Control
 
     private float Glow(GcButtons button) => _pressGlow.GetValueOrDefault(button);
 
-    /// <summary>Dims a hardware color toward the background when disconnected.</summary>
-    private Color C(Color color) => Drawing.Lerp(color, Theme.Background, _dimT * 0.5f);
-
-    /// <summary>Hardware color with press glow, then dimming.</summary>
-    private Color C(Color color, GcButtons button)
-        => C(Drawing.Lerp(color, Color.White, Glow(button) * 0.4f));
-
-    private Pen OutlinePen(float width = 2f) => new(C(Outline), width);
-
-    private void DrawLabel(Graphics g, string text, float emSize, FontStyle style,
+    private static void DrawLabel(Graphics g, string text, float emSize, FontStyle style,
         Color color, RectangleF rect)
     {
         using var font = new Font("Segoe UI", emSize, style);
@@ -146,22 +145,128 @@ public sealed class ControllerVisual : Control
         g.DrawString(text, font, brush, rect, Centered);
     }
 
-    private void FillOutlined(Graphics g, GraphicsPath path, Color fill, float penWidth = 2f)
+    private static void FillOutlined(Graphics g, GraphicsPath path, Color fill, float penWidth = 2f)
     {
         using (var brush = new SolidBrush(fill))
             g.FillPath(brush, path);
-        using var pen = OutlinePen(penWidth);
+        using var pen = new Pen(Outline, penWidth);
         g.DrawPath(pen, path);
     }
 
-    private void FillOutlinedEllipse(Graphics g, Color fill, float cx, float cy, float r,
+    private static void FillOutlinedEllipse(Graphics g, Color fill, float cx, float cy, float r,
         float penWidth = 2f)
     {
         using (var brush = new SolidBrush(fill))
             g.FillEllipse(brush, cx - r, cy - r, r * 2, r * 2);
-        using var pen = OutlinePen(penWidth);
+        using var pen = new Pen(Outline, penWidth);
         g.DrawEllipse(pen, cx - r, cy - r, r * 2, r * 2);
     }
+
+    // ══════════════════════ Shell (cached) ══════════════════════════
+
+    /// <summary>
+    /// The shell silhouette as one closed path. The right half is defined as
+    /// bezier segments from the top center; the left half is the mirror image,
+    /// so the outline is smooth and perfectly symmetric.
+    /// </summary>
+    private static GraphicsPath BuildShellPath()
+    {
+        var start = new PointF(260, 64);
+        // (cp1, cp2, end) — each segment continues from the previous end point.
+        var rightHalf = new (PointF Cp1, PointF Cp2, PointF End)[]
+        {
+            (new(298, 62), new(338, 64), new(370, 72)),     // near-flat top plateau
+            (new(402, 76), new(450, 94), new(478, 124)),    // shoulder rounds down
+            (new(496, 146), new(506, 172), new(506, 205)),  // outer lobe bulge
+            (new(506, 244), new(496, 268), new(474, 288)),  // lobe tucks in (waist)
+            (new(466, 306), new(464, 332), new(466, 360)),  // grip outer edge
+            (new(468, 388), new(442, 404), new(400, 404)),  // wide rounded grip bottom
+            (new(382, 404), new(370, 394), new(368, 378)),  // grip inner corner
+            (new(362, 356), new(354, 336), new(352, 318)),  // inner edge rises
+            (new(342, 308), new(300, 304), new(260, 306)),  // bottom center U
+        };
+
+        static PointF Mirror(PointF p) => new(DesignW - p.X, p.Y);
+
+        var path = new GraphicsPath();
+        var current = start;
+        foreach (var (cp1, cp2, end) in rightHalf)
+        {
+            path.AddBezier(current, cp1, cp2, end);
+            current = end;
+        }
+        for (int i = rightHalf.Length - 1; i >= 0; i--)
+        {
+            var target = i == 0 ? start : rightHalf[i - 1].End;
+            path.AddBezier(current, Mirror(rightHalf[i].Cp2), Mirror(rightHalf[i].Cp1), Mirror(target));
+            current = Mirror(target);
+        }
+        path.CloseFigure();
+        return path;
+    }
+
+    private void EnsureShellCache()
+    {
+        if (_shellCache != null && _shellCacheSize == Size)
+            return;
+        _shellCache?.Dispose();
+        _shellCache = new Bitmap(Math.Max(1, Width), Math.Max(1, Height));
+        _shellCacheSize = Size;
+
+        using var g = Graphics.FromImage(_shellCache);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.TextRenderingHint = TextRenderingHint.AntiAlias;
+        g.Clear(Color.Transparent);
+        ApplyDesignTransform(g);
+
+        // Shoulder buttons peeking out behind the shell's top corners.
+        using (var humpBrush = new SolidBrush(ShoulderGray))
+        using (var humpPen = new Pen(Outline, 2))
+        {
+            foreach (var rect in new[]
+            {
+                new RectangleF(78, 50, 84, 38),
+                new RectangleF(358, 50, 84, 38),
+            })
+            {
+                g.FillEllipse(humpBrush, rect.X, rect.Y, rect.Width, rect.Height);
+                g.DrawEllipse(humpPen, rect.X, rect.Y, rect.Width, rect.Height);
+            }
+        }
+
+        // Shell: bezier silhouette with a soft top-light gradient.
+        using (var shell = BuildShellPath())
+        {
+            using (var gradient = new LinearGradientBrush(
+                new RectangleF(0, 50, DesignW, DesignH - 50),
+                Drawing.Lerp(BodyColor, Color.White, 0.10f),
+                Drawing.Lerp(BodyColor, Color.Black, 0.10f),
+                LinearGradientMode.Vertical))
+                g.FillPath(gradient, shell);
+            using var pen = new Pen(Outline, 3);
+            g.DrawPath(pen, shell);
+        }
+
+        // Static recesses and platforms the dynamic parts sit on.
+        using (var plate = Drawing.Polygon(StickCenter, StickPlateRadius, 8, 22.5f))
+            FillOutlined(g, plate, PlateGray);
+        FillOutlinedEllipse(g, DpadPlate, DpadCenter.X, DpadCenter.Y, 40);
+        FillOutlinedEllipse(g, BodyRaised, ACenter.X, ACenter.Y, 56);
+        using (var cOct = Drawing.Polygon(CCenter, COctRadius, 8, 22.5f))
+            FillOutlined(g, cOct, COctagon);
+
+        DrawLabel(g, "START/PAUSE", 8, FontStyle.Bold, LabelGray,
+            new RectangleF(200, 133, 120, 14));
+    }
+
+    private void ApplyDesignTransform(Graphics g)
+    {
+        float scale = Math.Min(Width / DesignW, Height / DesignH);
+        g.TranslateTransform((Width - DesignW * scale) / 2f, (Height - DesignH * scale) / 2f);
+        g.ScaleTransform(scale, scale);
+    }
+
+    // ══════════════════════ Frame paint ═════════════════════════════
 
     protected override void OnPaint(PaintEventArgs e)
     {
@@ -170,29 +275,39 @@ public sealed class ControllerVisual : Control
         g.TextRenderingHint = TextRenderingHint.AntiAlias;
         g.Clear(Parent?.BackColor ?? Theme.Background);
 
-        float scale = Math.Min(Width / DesignW, Height / DesignH);
-        g.TranslateTransform((Width - DesignW * scale) / 2f, (Height - DesignH * scale) / 2f);
-        g.ScaleTransform(scale, scale);
+        EnsureShellCache();
+        g.DrawImageUnscaled(_shellCache!, 0, 0);
+
+        ApplyDesignTransform(g);
 
         DrawTopRow(g);
-        DrawShoulderHumps(g);
-        DrawBody(g);
-
-        DrawLeftStick(g);
-        DrawDpad(g, new PointF(185, 285));
+        DrawLeftStickCap(g);
+        DrawDpadCross(g);
         DrawCenterButtons(g);
-        DrawStartCluster(g);
+        DrawStartButton(g);
         DrawFaceButtons(g);
-        DrawCStick(g);
+        DrawCStickCap(g);
+
+        g.ResetTransform();
+
+        // Disconnection scrim: dims shell + dynamics together.
+        if (_dimT > 0.02f)
+        {
+            using var scrim = new SolidBrush(Color.FromArgb((int)(_dimT * 150), Theme.Background));
+            g.FillRectangle(scrim, ClientRectangle);
+        }
 
         if (_dimT > 0.5f)
+        {
+            ApplyDesignTransform(g);
             DrawLabel(g, _session is null
                     ? "Pair a controller to get started"
                     : _session.Status == SessionStatus.Connecting
                         ? "Connecting…"
                         : "Press any button on the controller to wake it",
                 9.5f, FontStyle.Regular, Theme.TextMuted,
-                new RectangleF(0, DesignH - 28, DesignW, 22));
+                new RectangleF(0, DesignH - 24, DesignW, 22));
+        }
     }
 
     // ── Top row: GL | L bar | ZL | LEDs | Z | R bar | GR ─────────────
@@ -211,7 +326,7 @@ public sealed class ControllerVisual : Control
     private void DrawTriggerBar(Graphics g, RectangleF bounds, string label, float fill, bool mirrored)
     {
         using var track = Drawing.RoundedRect(bounds, bounds.Height / 2);
-        using (var trackBrush = new SolidBrush(C(BarColor)))
+        using (var trackBrush = new SolidBrush(BarColor))
             g.FillPath(trackBrush, track);
 
         if (fill > 0.01f)
@@ -221,13 +336,12 @@ public sealed class ControllerVisual : Control
                 ? new RectangleF(bounds.Right - w, bounds.Top, w, bounds.Height)
                 : new RectangleF(bounds.Left, bounds.Top, w, bounds.Height);
             g.SetClip(track);
-            using (var fillBrush = new SolidBrush(C(Theme.Accent)))
+            using (var fillBrush = new SolidBrush(Theme.Accent))
                 g.FillRectangle(fillBrush, fillRect);
             g.ResetClip();
         }
 
-        // Decorative yellow ticks near the ends, like the reference bars.
-        using (var tickPen = new Pen(C(TickYellow), 2))
+        using (var tickPen = new Pen(TickYellow, 2))
         {
             g.DrawLine(tickPen, bounds.Left + bounds.Width * 0.16f, bounds.Top + 5,
                 bounds.Left + bounds.Width * 0.16f, bounds.Bottom - 5);
@@ -235,18 +349,17 @@ public sealed class ControllerVisual : Control
                 bounds.Left + bounds.Width * 0.84f, bounds.Bottom - 5);
         }
 
-        using var pen = OutlinePen();
+        using var pen = new Pen(Outline, 2);
         g.DrawPath(pen, track);
-        DrawLabel(g, label, 10, FontStyle.Bold, C(Color.White), bounds);
+        DrawLabel(g, label, 10, FontStyle.Bold, Color.White, bounds);
     }
 
     private void DrawShoulderChip(Graphics g, RectangleF bounds, string label, GcButtons button)
     {
         using var path = Drawing.RoundedRect(bounds, 7);
-        Color baseColor = Glow(button) > 0 ? Drawing.Lerp(BarColor, Theme.Accent, Glow(button)) : BarColor;
-        FillOutlined(g, path, C(baseColor), 1.5f);
+        FillOutlined(g, path, Drawing.Lerp(BarColor, Theme.Accent, Glow(button)), 1.5f);
         DrawLabel(g, label, 7.5f, FontStyle.Bold,
-            C(Glow(button) > 0.4f ? Theme.AccentText : ChipIcon), bounds);
+            Glow(button) > 0.4f ? Theme.AccentText : ChipIcon, bounds);
     }
 
     private void DrawPlayerLeds(Graphics g)
@@ -257,7 +370,6 @@ public sealed class ControllerVisual : Control
 
         for (int i = 0; i < 4; i++)
         {
-            var rect = new RectangleF(246 + i * 8, 15, 6, 8);
             Color color;
             if (i == slot && _session?.Status == SessionStatus.Connected)
                 color = Theme.Success;
@@ -265,102 +377,40 @@ public sealed class ControllerVisual : Control
                 color = Drawing.Lerp(BarColor, Theme.Success, blink);
             else
                 color = BarColor;
-            using var brush = new SolidBrush(C(color));
-            g.FillRectangle(brush, rect.X, rect.Y, rect.Width, rect.Height);
+            using var brush = new SolidBrush(color);
+            g.FillRectangle(brush, 246 + i * 8, 15, 6, 8);
         }
     }
 
-    // ── Body ─────────────────────────────────────────────────────────
+    // ── Dynamic layer ────────────────────────────────────────────────
 
-    private void DrawShoulderHumps(Graphics g)
+    private void DrawLeftStickCap(Graphics g)
     {
-        // Gray shoulder buttons peeking above the shell, mostly hidden by it.
-        using var brush = new SolidBrush(C(ShoulderGray));
-        using var pen = OutlinePen();
-        foreach (var rect in new[]
-        {
-            new RectangleF(60, 52, 80, 36),
-            new RectangleF(380, 52, 80, 36),
-        })
-        {
-            g.FillEllipse(brush, rect.X, rect.Y, rect.Width, rect.Height);
-            g.DrawEllipse(pen, rect.X, rect.Y, rect.Width, rect.Height);
-        }
-    }
+        float travel = StickPlateRadius - StickCapRadius + 6;
+        var cap = new PointF(StickCenter.X + _lx * travel, StickCenter.Y - _ly * travel);
 
-    private void DrawBody(Graphics g)
-    {
-        // Two big lobes + bridge + drop grips; outline pass (inflated, dark)
-        // then fill pass — same-color overlaps merge into one silhouette.
-        foreach (bool outlinePass in new[] { true, false })
-        {
-            float inflate = outlinePass ? 3f : 0f;
-            using var brush = new SolidBrush(C(outlinePass ? Outline : BodyColor));
-
-            g.FillEllipse(brush, 130 - 115 - inflate, 185 - 115 - inflate,
-                (115 + inflate) * 2, (115 + inflate) * 2);
-            g.FillEllipse(brush, 390 - 115 - inflate, 185 - 115 - inflate,
-                (115 + inflate) * 2, (115 + inflate) * 2);
-
-            using (var bridge = Drawing.RoundedRect(
-                new RectangleF(115 - inflate, 60 - inflate, 290 + inflate * 2, 272 + inflate * 2), 58))
-                g.FillPath(brush, bridge);
-
-            DrawRotatedEllipse(g, brush, new PointF(94, 315), 128 + inflate * 2, 172 + inflate * 2, 6f);
-            DrawRotatedEllipse(g, brush, new PointF(426, 315), 128 + inflate * 2, 172 + inflate * 2, -6f);
-        }
-    }
-
-    private static void DrawRotatedEllipse(Graphics g, Brush brush, PointF center,
-        float width, float height, float rotationDeg)
-    {
-        g.TranslateTransform(center.X, center.Y);
-        g.RotateTransform(rotationDeg);
-        g.FillEllipse(brush, -width / 2, -height / 2, width, height);
-        g.RotateTransform(-rotationDeg);
-        g.TranslateTransform(-center.X, -center.Y);
-    }
-
-    // ── Left stick: light-gray octagon plate + grooved cap ───────────
-
-    private void DrawLeftStick(Graphics g)
-    {
-        var center = new PointF(130, 168);
-        const float plateRadius = 76, capRadius = 50;
-
-        using (var plate = Drawing.Polygon(center, plateRadius, 8, 22.5f))
-            FillOutlined(g, plate, C(PlateGray));
-
-        float travel = plateRadius - capRadius + 6;
-        var cap = new PointF(center.X + _lx * travel, center.Y - _ly * travel);
-
-        FillOutlinedEllipse(g, C(CapGray), cap.X, cap.Y, capRadius);
-        using var groovePen = new Pen(C(Drawing.Lerp(CapGray, Color.Black, 0.35f)), 1.8f);
+        FillOutlinedEllipse(g, CapGray, cap.X, cap.Y, StickCapRadius);
+        using var groovePen = new Pen(Drawing.Lerp(CapGray, Color.Black, 0.35f), 1.8f);
         foreach (float f in new[] { 0.78f, 0.58f, 0.38f, 0.18f })
-            g.DrawEllipse(groovePen, cap.X - capRadius * f, cap.Y - capRadius * f,
-                capRadius * f * 2, capRadius * f * 2);
+            g.DrawEllipse(groovePen, cap.X - StickCapRadius * f, cap.Y - StickCapRadius * f,
+                StickCapRadius * f * 2, StickCapRadius * f * 2);
     }
 
-    // ── D-pad: gray circular well, cross with arrow glyphs ───────────
-
-    private void DrawDpad(Graphics g, PointF center)
+    private void DrawDpadCross(Graphics g)
     {
+        var center = DpadCenter;
         const float armLength = 23, armWidth = 17;
 
-        FillOutlinedEllipse(g, C(DpadPlate), center.X, center.Y, armLength + armWidth / 2 + 8);
-
-        // Cross silhouette: outline pass then fill, so it reads as one piece.
         foreach (bool outlinePass in new[] { true, false })
         {
             float inflate = outlinePass ? 2f : 0f;
-            using var brush = new SolidBrush(C(outlinePass ? Outline : DpadCross));
+            using var brush = new SolidBrush(outlinePass ? Outline : DpadCross);
             g.FillRectangle(brush, center.X - armWidth / 2 - inflate, center.Y - armLength - armWidth / 2 - inflate,
                 armWidth + inflate * 2, armLength * 2 + armWidth + inflate * 2);
             g.FillRectangle(brush, center.X - armLength - armWidth / 2 - inflate, center.Y - armWidth / 2 - inflate,
                 armLength * 2 + armWidth + inflate * 2, armWidth + inflate * 2);
         }
 
-        // Pressed-arm highlight + arrow glyphs.
         var arms = new (GcButtons Button, float Dx, float Dy)[]
         {
             (GcButtons.DpadUp, 0, -1),
@@ -384,19 +434,16 @@ public sealed class ControllerVisual : Control
                     dy == 0 ? armWidth : armLength);
             }
 
-            // Small triangle pointing outward.
             const float a = 5f;
             var tip = new PointF(armCx + dx * a, armCy + dy * a);
             var left = new PointF(armCx - dx * a + dy * a, armCy - dy * a + dx * a);
             var right = new PointF(armCx - dx * a - dy * a, armCy - dy * a - dx * a);
-            using var arrowBrush = new SolidBrush(C(DpadArrow));
+            using var arrowBrush = new SolidBrush(DpadArrow);
             g.FillPolygon(arrowBrush, new[] { tip, left, right });
         }
 
-        FillOutlinedEllipse(g, C(DpadPlate), center.X, center.Y, 4.5f, 1.5f);
+        FillOutlinedEllipse(g, DpadPlate, center.X, center.Y, 4.5f, 1.5f);
     }
-
-    // ── Center: Capture/Home/Chat chips + START ──────────────────────
 
     private void DrawCenterButtons(Graphics g)
     {
@@ -410,19 +457,17 @@ public sealed class ControllerVisual : Control
         {
             var rect = new RectangleF(x - 14, 74, 28, 28);
             using var path = Drawing.RoundedRect(rect, 9);
-            FillOutlined(g, path, C(Drawing.Lerp(ChipColor, Theme.Accent, Glow(button) * 0.9f)), 1.5f);
+            FillOutlined(g, path, Drawing.Lerp(ChipColor, Theme.Accent, Glow(button) * 0.9f), 1.5f);
             DrawLabel(g, glyph, 10.5f, FontStyle.Regular,
-                C(Glow(button) > 0.4f ? Theme.AccentText : ChipIcon), rect);
+                Glow(button) > 0.4f ? Theme.AccentText : ChipIcon, rect);
         }
     }
 
-    private void DrawStartCluster(Graphics g)
+    private void DrawStartButton(Graphics g)
     {
-        DrawLabel(g, "START/PAUSE", 8, FontStyle.Bold, C(LabelGray),
-            new RectangleF(200, 133, 120, 14));
-
         float pop = Glow(GcButtons.Start) * 2f;
-        FillOutlinedEllipse(g, C(StartColor, GcButtons.Start), 260, 165, 13 + pop);
+        FillOutlinedEllipse(g, Drawing.Lerp(StartColor, Color.White, Glow(GcButtons.Start) * 0.4f),
+            260, 165, 13 + pop);
         if (Glow(GcButtons.Start) > 0.05f)
         {
             using var glowPen = new Pen(Color.FromArgb((int)(Glow(GcButtons.Start) * 150), Color.White), 3);
@@ -430,16 +475,10 @@ public sealed class ControllerVisual : Control
         }
     }
 
-    // ── Right cluster: A on raised ring, B, X/Y kidneys, C-stick ─────
-
     private void DrawFaceButtons(Graphics g)
     {
-        var aCenter = new PointF(425, 158);
-
-        FillOutlinedEllipse(g, C(BodyRaised), aCenter.X, aCenter.Y, 56);
-        DrawRoundButton(g, aCenter, 36, AColor, "A", GcButtons.A, ALetter);
+        DrawRoundButton(g, ACenter, 36, AColor, "A", GcButtons.A, ALetter);
         DrawRoundButton(g, new PointF(363, 196), 18, BColor, "B", GcButtons.B, Color.White);
-
         DrawPillButtonShape(g, new PointF(408, 98), 60, 25, rotationDeg: -15, "Y", GcButtons.Y);
         DrawPillButtonShape(g, new PointF(483, 152), 25, 60, rotationDeg: 15, "X", GcButtons.X);
     }
@@ -456,10 +495,11 @@ public sealed class ControllerVisual : Control
             g.DrawEllipse(glowPen, center.X - r - 4, center.Y - r - 4, (r + 4) * 2, (r + 4) * 2);
         }
 
-        FillOutlinedEllipse(g, C(color, button), center.X, center.Y, r);
+        FillOutlinedEllipse(g, Drawing.Lerp(color, Color.White, Glow(button) * 0.4f),
+            center.X, center.Y, r);
 
         if (label != null)
-            DrawLabel(g, label, radius * 0.62f, FontStyle.Bold, C(letterColor),
+            DrawLabel(g, label, radius * 0.62f, FontStyle.Bold, letterColor,
                 new RectangleF(center.X - r, center.Y - r, r * 2, r * 2));
     }
 
@@ -471,34 +511,28 @@ public sealed class ControllerVisual : Control
 
         var rect = new RectangleF(-width / 2, -height / 2, width, height);
         using (var path = Drawing.RoundedRect(rect, Math.Min(width, height) / 2))
-            FillOutlined(g, path, C(XyColor, button));
+            FillOutlined(g, path, Drawing.Lerp(XyColor, Color.White, Glow(button) * 0.4f));
 
         // Label rotates with the kidney, like the printed letters on the shell.
         DrawLabel(g, label, 10, FontStyle.Bold,
-            C(Drawing.Lerp(XyColor, Color.Black, 0.6f)), rect);
+            Drawing.Lerp(XyColor, Color.Black, 0.6f), rect);
 
         g.RotateTransform(-rotationDeg);
         g.TranslateTransform(-center.X, -center.Y);
     }
 
-    private void DrawCStick(Graphics g)
+    private void DrawCStickCap(Graphics g)
     {
-        var center = new PointF(345, 282);
-        const float octRadius = 46, capRadius = 28;
+        float travel = COctRadius - CCapRadius + 5;
+        var cap = new PointF(CCenter.X + _rx * travel, CCenter.Y - _ry * travel);
 
-        using (var octagon = Drawing.Polygon(center, octRadius, 8, 22.5f))
-            FillOutlined(g, octagon, C(COctagon));
+        FillOutlinedEllipse(g, CCap, cap.X, cap.Y, CCapRadius);
+        using (var ringPen = new Pen(Drawing.Lerp(CCap, Color.Black, 0.25f), 1.8f))
+            g.DrawEllipse(ringPen, cap.X - CCapRadius * 0.66f, cap.Y - CCapRadius * 0.66f,
+                CCapRadius * 1.32f, CCapRadius * 1.32f);
 
-        float travel = octRadius - capRadius + 5;
-        var cap = new PointF(center.X + _rx * travel, center.Y - _ry * travel);
-
-        FillOutlinedEllipse(g, C(CCap), cap.X, cap.Y, capRadius);
-        using (var ringPen = new Pen(C(Drawing.Lerp(CCap, Color.Black, 0.25f)), 1.8f))
-            g.DrawEllipse(ringPen, cap.X - capRadius * 0.66f, cap.Y - capRadius * 0.66f,
-                capRadius * 1.32f, capRadius * 1.32f);
-
-        DrawLabel(g, "C", capRadius * 0.62f, FontStyle.Bold, C(CLetter),
-            new RectangleF(cap.X - capRadius, cap.Y - capRadius, capRadius * 2, capRadius * 2));
+        DrawLabel(g, "C", CCapRadius * 0.62f, FontStyle.Bold, CLetter,
+            new RectangleF(cap.X - CCapRadius, cap.Y - CCapRadius, CCapRadius * 2, CCapRadius * 2));
     }
 
     /// <summary>
@@ -524,6 +558,7 @@ public sealed class ControllerVisual : Control
         if (disposing)
         {
             _animTimer.Dispose();
+            _shellCache?.Dispose();
         }
         base.Dispose(disposing);
     }
