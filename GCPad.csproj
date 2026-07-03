@@ -22,4 +22,8 @@
     <PackageReference Include="Nefarius.ViGEm.Client" Version="1.21.256" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\shell.png" />
+  </ItemGroup>
+
 </Project>

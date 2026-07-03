@@ -8,6 +8,17 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        // Hidden dev flag: render the controller visual to a PNG and exit.
+        // Runs before the single-instance check so it works alongside the app.
+        if (args.Length >= 2 && args[0] == "--render-preview")
+        {
+            ApplicationConfiguration.Initialize();
+            Application.SetColorMode(SystemColorMode.System);
+            Theme.Initialize();
+            RenderPreview(args[1]);
+            return;
+        }
+
         using var singleInstance = new Mutex(true, "GCPad-single-instance", out bool isFirst);
         if (!isFirst)
         {
@@ -19,13 +30,6 @@ internal static class Program
         ApplicationConfiguration.Initialize();
         Application.SetColorMode(SystemColorMode.System);
         Theme.Initialize();
-
-        // Hidden dev flag: render the controller visual to a PNG and exit.
-        if (args.Length >= 2 && args[0] == "--render-preview")
-        {
-            RenderPreview(args[1]);
-            return;
-        }
 
         if (!ViGEmBusPresent(out string? error))
         {
