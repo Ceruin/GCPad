@@ -86,6 +86,9 @@ public static class Theme
     {
         switch (control)
         {
+            case Controls.PillButton or ControllerVisual or Controls.ControllerCard:
+                break; // self-theming custom-drawn controls
+
             case Button button:
                 bool isAccent = Equals(button.Tag, AccentTag);
                 button.FlatStyle = FlatStyle.Flat;

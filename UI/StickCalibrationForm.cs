@@ -43,7 +43,7 @@ public sealed class StickCalibrationForm : Form
             Height = 42,
             Padding = new Padding(6),
         };
-        var saveButton = new Button { Text = "Save Calibration", Width = 130 };
+        var saveButton = new Controls.PillButton { Text = "Save Calibration", Width = 140, IsAccent = true };
         saveButton.Click += (_, _) =>
         {
             _session.FinishStickCalibration();
@@ -51,7 +51,7 @@ public sealed class StickCalibrationForm : Form
             DialogResult = DialogResult.OK;
             Close();
         };
-        var cancelButton = new Button { Text = "Cancel", Width = 100, DialogResult = DialogResult.Cancel };
+        var cancelButton = new Controls.PillButton { Text = "Cancel", Width = 100, DialogResult = DialogResult.Cancel };
         buttonPanel.Controls.Add(saveButton);
         buttonPanel.Controls.Add(cancelButton);
 
@@ -60,7 +60,6 @@ public sealed class StickCalibrationForm : Form
         Controls.Add(buttonPanel);
         CancelButton = cancelButton;
 
-        saveButton.Tag = Theme.AccentTag;
         Theme.Apply(this);
 
         _session.StartStickCalibration();

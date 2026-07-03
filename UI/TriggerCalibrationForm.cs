@@ -65,9 +65,9 @@ public sealed class TriggerCalibrationForm : Form
             Height = 42,
             Padding = new Padding(6),
         };
-        _continueButton = new Button { Text = "Continue", Width = 110 };
+        _continueButton = new Controls.PillButton { Text = "Continue", Width = 110, IsAccent = true };
         _continueButton.Click += (_, _) => Advance();
-        var cancelButton = new Button { Text = "Cancel", Width = 100, DialogResult = DialogResult.Cancel };
+        var cancelButton = new Controls.PillButton { Text = "Cancel", Width = 100, DialogResult = DialogResult.Cancel };
         buttonPanel.Controls.Add(_continueButton);
         buttonPanel.Controls.Add(cancelButton);
 
@@ -77,7 +77,6 @@ public sealed class TriggerCalibrationForm : Form
         Controls.Add(buttonPanel);
         CancelButton = cancelButton;
 
-        _continueButton.Tag = Theme.AccentTag;
         Theme.Apply(this);
         _liveLabel.ForeColor = Theme.TextMuted;
 

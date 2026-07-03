@@ -1,11 +1,12 @@
 using Microsoft.Win32;
 using GCPad.Services;
+using GCPad.UI.Controls;
 
 namespace GCPad.UI;
 
 /// <summary>
-/// Main window: known controllers on the left, detail + live preview on the
-/// right. Everything a controller remembers (nickname, calibration,
+/// Main window: controller cards on the left, live GameCube controller visual
+/// on the right. Everything a controller remembers (nickname, calibration,
 /// auto-reconnect) is edited here and saved instantly.
 /// </summary>
 public sealed class MainForm : Form
@@ -16,19 +17,20 @@ public sealed class MainForm : Form
     private readonly ControllerManager _manager;
     private readonly ConfigStore _store;
 
-    private readonly ListView _controllerList;
+    private readonly FlowLayoutPanel _cardsPanel;
+    private readonly Label _emptyHint;
     private readonly Label _detailTitle;
     private readonly Label _detailStatus;
-    private readonly PreviewPanel _preview;
-    private readonly Button _connectButton;
-    private readonly Button _renameButton;
-    private readonly Button _calibrateSticksButton;
-    private readonly Button _calibrateTriggersButton;
-    private readonly Button _forgetButton;
+    private readonly ControllerVisual _visual;
+    private readonly PillButton _connectButton;
+    private readonly PillButton _renameButton;
+    private readonly PillButton _calibrateSticksButton;
+    private readonly PillButton _calibrateTriggersButton;
+    private readonly PillButton _forgetButton;
     private readonly CheckBox _autoReconnectCheck;
     private readonly NumericUpDown _deadzoneInput;
     private readonly NotifyIcon _trayIcon;
-    private readonly System.Windows.Forms.Timer _previewTimer;
+    private string? _selectedAddress;
     private bool _exiting;
     private bool _suppressDetailEvents;
 
@@ -38,24 +40,24 @@ public sealed class MainForm : Form
         _store = store;
 
         Text = "GCPad — NSO GameCube Controller Companion";
-        ClientSize = new Size(920, 520);
-        MinimumSize = new Size(860, 480);
+        ClientSize = new Size(1010, 620);
+        MinimumSize = new Size(920, 560);
         StartPosition = FormStartPosition.CenterScreen;
 
         // ── Top bar ──────────────────────────────────────────────────
         var topBar = new FlowLayoutPanel
         {
             Dock = DockStyle.Top,
-            Height = 44,
-            Padding = new Padding(8, 7, 8, 0),
+            Height = 52,
+            Padding = new Padding(14, 9, 8, 0),
         };
-        var pairButton = new Button { Text = "Pair New Controller…", Width = 170, Height = 32, Tag = Theme.AccentTag };
+        var pairButton = new PillButton { Text = "＋  Pair New Controller", Width = 190, IsAccent = true };
         pairButton.Click += (_, _) => ShowPairWizard();
         var startupCheck = new CheckBox
         {
             Text = "Start with Windows",
             AutoSize = true,
-            Padding = new Padding(16, 6, 0, 0),
+            Padding = new Padding(20, 7, 0, 0),
             Checked = IsStartupEnabled(),
         };
         startupCheck.CheckedChanged += (_, _) => SetStartupEnabled(startupCheck.Checked);
@@ -63,7 +65,7 @@ public sealed class MainForm : Form
         {
             Text = "Close to tray",
             AutoSize = true,
-            Padding = new Padding(16, 6, 0, 0),
+            Padding = new Padding(16, 7, 0, 0),
             Checked = _store.Config.MinimizeToTray,
         };
         trayCheck.CheckedChanged += (_, _) =>
@@ -75,39 +77,55 @@ public sealed class MainForm : Form
         topBar.Controls.Add(startupCheck);
         topBar.Controls.Add(trayCheck);
 
-        // ── Controller list (left) ───────────────────────────────────
-        _controllerList = new ListView
+        // ── Controller cards (left) ──────────────────────────────────
+        var leftPanel = new Panel
         {
             Dock = DockStyle.Left,
-            Width = 340,
-            View = View.Details,
-            FullRowSelect = true,
-            MultiSelect = false,
-            HideSelection = false,
+            Width = 286,
+            Padding = new Padding(16, 6, 8, 12),
         };
-        _controllerList.Columns.Add("Controller", 170);
-        _controllerList.Columns.Add("Status", 140);
-        _controllerList.SelectedIndexChanged += (_, _) => RefreshDetail();
+        var listHeader = new Label
+        {
+            Text = "CONTROLLERS",
+            Dock = DockStyle.Top,
+            Height = 26,
+            Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
+        };
+        _cardsPanel = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            FlowDirection = FlowDirection.TopDown,
+            WrapContents = false,
+            AutoScroll = true,
+        };
+        _emptyHint = new Label
+        {
+            Text = "No controllers yet.\n\nHold SYNC on the controller and\nclick \"Pair New Controller\".",
+            AutoSize = true,
+            Padding = new Padding(4, 8, 0, 0),
+        };
+        leftPanel.Controls.Add(_cardsPanel);
+        leftPanel.Controls.Add(listHeader);
 
         // ── Detail (right) ───────────────────────────────────────────
-        var detail = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12, 6, 12, 8) };
+        var detail = new Panel { Dock = DockStyle.Fill, Padding = new Padding(16, 2, 16, 8) };
 
         _detailTitle = new Label
         {
             Dock = DockStyle.Top,
-            Height = 30,
-            Font = new Font(Font.FontFamily, 12, FontStyle.Bold),
+            Height = 34,
+            Font = new Font("Segoe UI Semibold", 14.5f, FontStyle.Bold),
         };
-        _detailStatus = new Label { Dock = DockStyle.Top, Height = 24 };
+        _detailStatus = new Label { Dock = DockStyle.Top, Height = 22 };
 
-        var actionRow = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 38, Padding = new Padding(0, 4, 0, 0) };
-        _connectButton = MakeActionButton(actionRow, "Connect", 90, (_, _) => ConnectSelected());
-        _renameButton = MakeActionButton(actionRow, "Rename…", 90, (_, _) => RenameSelected());
-        _calibrateSticksButton = MakeActionButton(actionRow, "Calibrate Sticks…", 130,
+        var actionRow = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 44, Padding = new Padding(0, 6, 0, 0) };
+        _connectButton = MakeActionButton(actionRow, "Connect", 96, (_, _) => ConnectSelected());
+        _renameButton = MakeActionButton(actionRow, "Rename", 92, (_, _) => RenameSelected());
+        _calibrateSticksButton = MakeActionButton(actionRow, "Calibrate Sticks", 136,
             (_, _) => RunDialogOnSelected(s => new StickCalibrationForm(s)));
-        _calibrateTriggersButton = MakeActionButton(actionRow, "Calibrate Triggers…", 130,
+        _calibrateTriggersButton = MakeActionButton(actionRow, "Calibrate Triggers", 148,
             (_, _) => RunDialogOnSelected(s => new TriggerCalibrationForm(s)));
-        _forgetButton = MakeActionButton(actionRow, "Forget", 80, (_, _) => ForgetSelected());
+        _forgetButton = MakeActionButton(actionRow, "Forget", 86, (_, _) => ForgetSelected());
 
         var optionsRow = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 34, Padding = new Padding(0, 6, 0, 0) };
         _autoReconnectCheck = new CheckBox { Text = "Reconnect automatically", AutoSize = true, Padding = new Padding(0, 3, 12, 0) };
@@ -134,16 +152,16 @@ public sealed class MainForm : Form
         optionsRow.Controls.Add(deadzoneLabel);
         optionsRow.Controls.Add(_deadzoneInput);
 
-        _preview = new PreviewPanel { Dock = DockStyle.Fill };
+        _visual = new ControllerVisual { Dock = DockStyle.Fill };
 
-        detail.Controls.Add(_preview);
+        detail.Controls.Add(_visual);
         detail.Controls.Add(optionsRow);
         detail.Controls.Add(actionRow);
         detail.Controls.Add(_detailStatus);
         detail.Controls.Add(_detailTitle);
 
         Controls.Add(detail);
-        Controls.Add(_controllerList);
+        Controls.Add(leftPanel);
         Controls.Add(topBar);
 
         // ── Tray icon ────────────────────────────────────────────────
@@ -163,13 +181,11 @@ public sealed class MainForm : Form
         _manager.Changed += OnManagerChanged;
 
         Theme.Apply(this);
+        listHeader.ForeColor = Theme.TextMuted;
         _detailStatus.ForeColor = Theme.TextMuted;
+        _emptyHint.ForeColor = Theme.TextMuted;
 
-        _previewTimer = new System.Windows.Forms.Timer { Interval = 33 };
-        _previewTimer.Tick += (_, _) => TickPreview();
-        _previewTimer.Start();
-
-        RefreshList();
+        RefreshAll();
 
         if (startMinimized)
         {
@@ -178,49 +194,52 @@ public sealed class MainForm : Form
         }
     }
 
-    private static Button MakeActionButton(FlowLayoutPanel parent, string text, int width, EventHandler onClick)
+    private static PillButton MakeActionButton(FlowLayoutPanel parent, string text, int width, EventHandler onClick)
     {
-        var button = new Button { Text = text, Width = width, Height = 28 };
+        var button = new PillButton { Text = text, Width = width, Margin = new Padding(0, 0, 8, 0) };
         button.Click += onClick;
         parent.Controls.Add(button);
         return button;
     }
 
     private ControllerSession? SelectedSession()
-        => _controllerList.SelectedItems.Count > 0
-            ? _controllerList.SelectedItems[0].Tag as ControllerSession
-            : null;
+        => _manager.Sessions.FirstOrDefault(s => s.Profile.Address == _selectedAddress);
 
     private void OnManagerChanged()
     {
         if (IsHandleCreated && !IsDisposed)
-            BeginInvoke(RefreshList);
+            BeginInvoke(RefreshAll);
     }
 
-    private void RefreshList()
+    private void RefreshAll()
     {
         var sessions = _manager.Sessions;
-        var selected = SelectedSession();
+        if (SelectedSession() is null)
+            _selectedAddress = sessions.FirstOrDefault()?.Profile.Address;
 
-        _controllerList.BeginUpdate();
-        _controllerList.Items.Clear();
-        foreach (var session in sessions)
+        _cardsPanel.SuspendLayout();
+        foreach (var old in _cardsPanel.Controls.OfType<ControllerCard>().ToList())
+            old.Dispose();
+        _cardsPanel.Controls.Clear();
+
+        if (sessions.Count == 0)
         {
-            var item = new ListViewItem($"P{session.SlotIndex + 1}  {session.Profile.Nickname}")
-            {
-                Tag = session,
-            };
-            item.SubItems.Add(session.Status.ToString());
-            item.ForeColor = session.Status == SessionStatus.Connected
-                ? Theme.Success
-                : session.Status == SessionStatus.Connecting ? Theme.Warning : Theme.TextMuted;
-            if (session == selected)
-                item.Selected = true;
-            _controllerList.Items.Add(item);
+            _cardsPanel.Controls.Add(_emptyHint);
         }
-        if (_controllerList.SelectedItems.Count == 0 && _controllerList.Items.Count > 0)
-            _controllerList.Items[0].Selected = true;
-        _controllerList.EndUpdate();
+        else
+        {
+            foreach (var session in sessions)
+            {
+                var card = new ControllerCard(session) { Selected = session.Profile.Address == _selectedAddress };
+                card.Click += (_, _) =>
+                {
+                    _selectedAddress = card.Session.Profile.Address;
+                    RefreshAll();
+                };
+                _cardsPanel.Controls.Add(card);
+            }
+        }
+        _cardsPanel.ResumeLayout();
 
         RefreshDetail();
     }
@@ -228,8 +247,9 @@ public sealed class MainForm : Form
     private void RefreshDetail()
     {
         var session = SelectedSession();
-        bool hasSession = session != null;
+        _visual.Bind(session);
 
+        bool hasSession = session != null;
         _connectButton.Enabled = hasSession && session!.Status == SessionStatus.Disconnected;
         _renameButton.Enabled = hasSession;
         _forgetButton.Enabled = hasSession;
@@ -240,14 +260,19 @@ public sealed class MainForm : Form
 
         if (session is null)
         {
-            _detailTitle.Text = "No controller paired yet";
-            _detailStatus.Text = "Click \"Pair New Controller…\" and hold SYNC on the controller.";
-            _preview.ClearState();
+            _detailTitle.Text = "Welcome to GCPad";
+            _detailStatus.Text = "Pair a controller to get started — it only has to be done once.";
             return;
         }
 
         _detailTitle.Text = session.Profile.Nickname;
-        _detailStatus.Text = $"{session.StatusText}    ({session.Profile.Address})";
+        _detailStatus.Text = $"{session.StatusText}    ·    {session.Profile.Address}";
+        _detailStatus.ForeColor = session.Status switch
+        {
+            SessionStatus.Connected => Theme.Success,
+            SessionStatus.Connecting => Theme.Warning,
+            _ => Theme.TextMuted,
+        };
 
         _suppressDetailEvents = true;
         _autoReconnectCheck.Checked = session.Profile.AutoReconnect;
@@ -255,23 +280,13 @@ public sealed class MainForm : Form
         _suppressDetailEvents = false;
     }
 
-    private void TickPreview()
-    {
-        var session = SelectedSession();
-        if (session is { Status: SessionStatus.Connected })
-            _preview.UpdateState(session.LastState, session.Profile.Calibration,
-                raw: session.IsCalibratingSticks);
-        else
-            _preview.ClearState();
-    }
-
     private void ShowPairWizard()
     {
         using var wizard = new PairWizardForm(_manager);
         if (wizard.ShowDialog(this) == DialogResult.OK && wizard.PairedSession != null)
         {
-            RefreshList();
-            // Fresh controller: offer calibration right away so it never ships uncalibrated.
+            _selectedAddress = wizard.PairedSession.Profile.Address;
+            RefreshAll();
             var answer = MessageBox.Show(this,
                 "Paired! Calibrate the sticks now? (Takes ~15 seconds and is saved permanently.)",
                 "GCPad", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
@@ -301,15 +316,15 @@ public sealed class MainForm : Form
         using var dialog = new Form
         {
             Text = "Rename Controller",
-            ClientSize = new Size(360, 110),
+            ClientSize = new Size(360, 116),
             StartPosition = FormStartPosition.CenterParent,
             FormBorderStyle = FormBorderStyle.FixedDialog,
             MinimizeBox = false,
             MaximizeBox = false,
         };
         var textBox = new TextBox { Text = current, Left = 12, Top = 14, Width = 336 };
-        var okButton = new Button { Text = "OK", DialogResult = DialogResult.OK, Left = 190, Top = 66, Width = 75 };
-        var cancelButton = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Left = 273, Top = 66, Width = 75 };
+        var okButton = new PillButton { Text = "OK", DialogResult = DialogResult.OK, Left = 168, Top = 66, Width = 86, IsAccent = true };
+        var cancelButton = new PillButton { Text = "Cancel", DialogResult = DialogResult.Cancel, Left = 262, Top = 66, Width = 86 };
         dialog.Controls.AddRange(new Control[] { textBox, okButton, cancelButton });
         dialog.AcceptButton = okButton;
         dialog.CancelButton = cancelButton;
@@ -381,7 +396,6 @@ public sealed class MainForm : Form
             return;
         }
         _trayIcon.Visible = false;
-        _previewTimer.Dispose();
         base.OnFormClosing(e);
     }
 }

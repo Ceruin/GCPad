@@ -70,9 +70,9 @@ public sealed class PairWizardForm : Form
             Height = 42,
             Padding = new Padding(6),
         };
-        _pairButton = new Button { Text = "Pair", Width = 100, Enabled = false };
+        _pairButton = new Controls.PillButton { Text = "Pair", Width = 100, Enabled = false, IsAccent = true };
         _pairButton.Click += async (_, _) => await PairSelectedAsync();
-        var cancelButton = new Button { Text = "Cancel", Width = 100, DialogResult = DialogResult.Cancel };
+        var cancelButton = new Controls.PillButton { Text = "Cancel", Width = 100, DialogResult = DialogResult.Cancel };
         buttonPanel.Controls.Add(_pairButton);
         buttonPanel.Controls.Add(cancelButton);
 
@@ -82,7 +82,6 @@ public sealed class PairWizardForm : Form
         Controls.Add(_statusLabel);
         CancelButton = cancelButton;
 
-        _pairButton.Tag = Theme.AccentTag;
         Theme.Apply(this);
         _statusLabel.ForeColor = Theme.TextMuted;
 
