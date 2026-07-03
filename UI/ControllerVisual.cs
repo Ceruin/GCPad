@@ -237,8 +237,9 @@ public sealed class ControllerVisual : Control
 
     private void DrawUnderLayer(Graphics g)
     {
-        // L/R trigger humps peeking above the shell's shoulders; they sink
-        // down as the analog triggers are pulled.
+        // L/R trigger humps peeking above the shell's shoulders (sinking as the
+        // analog triggers are pulled), with the ZL/Z buttons riding on top of
+        // them like the real hardware's Z.
         DrawTriggerHump(g, new PointF(408, 136), rotationDeg: -17, _lt, GcButtons.L);
         DrawTriggerHump(g, new PointF(1002, 136), rotationDeg: 17, _rt, GcButtons.R);
 
@@ -268,31 +269,63 @@ public sealed class ControllerVisual : Control
         for (int i = 0; i < 3; i++)
         {
             var (button, glyph) = chipGlyphs[i];
-            using var brush = new SolidBrush(Drawing.Lerp(ChipColor, Theme.Accent, Glow(button) * 0.9f));
+            using var brush = new SolidBrush(Drawing.Lerp(BarColor, Theme.Accent, Glow(button) * 0.9f));
             g.FillRectangle(brush, ChipCenters[i].X - 50, ChipCenters[i].Y - 50, 100, 100);
-            DrawGlyph(g, glyph, 30,
-                Glow(button) > 0.4f ? Theme.AccentText : ChipIcon, CenteredRect(ChipCenters[i], 100));
+            DrawGlyph(g, glyph, 36,
+                Glow(button) > 0.4f ? Theme.AccentText : Color.FromArgb(196, 192, 232),
+                CenteredRect(ChipCenters[i], 100));
         }
 
         DrawDpadFill(g);
     }
 
-    /// <summary>Gray shoulder trigger visible above the shell edge; sinks with analog pull.</summary>
-    private void DrawTriggerHump(Graphics g, PointF center, float rotationDeg, float pull, GcButtons digital)
+    /// <summary>
+    /// Gray shoulder trigger visible above the shell edge (sinks with analog
+    /// pull), with the purple ZL/Z button perched on its inner end.
+    /// </summary>
+    private void DrawTriggerHump(Graphics g, PointF center, float rotationDeg, float pull,
+        GcButtons digital)
     {
         float sink = pull * 18 + Glow(digital) * 8;
         var pos = new PointF(center.X, center.Y + sink);
 
         g.TranslateTransform(pos.X, pos.Y);
         g.RotateTransform(rotationDeg);
+
         var rect = new RectangleF(-120, -50, 240, 100);
-        Color fill = Drawing.Lerp(Color.FromArgb(201, 201, 206), Color.FromArgb(140, 140, 148), pull);
+        Color fill = Drawing.Lerp(Color.FromArgb(203, 203, 209), Color.FromArgb(146, 146, 154), pull);
         using (var brush = new SolidBrush(fill))
             g.FillEllipse(brush, rect.X, rect.Y, rect.Width, rect.Height);
+        using (var highlight = new Pen(Color.FromArgb(120, Color.White), 5))
+            g.DrawArc(highlight, rect.X + 18, rect.Y + 10, rect.Width - 36, rect.Height - 20, 200, 140);
         using (var pen = new Pen(Outline, 4))
             g.DrawEllipse(pen, rect.X, rect.Y, rect.Width, rect.Height);
+
         g.RotateTransform(-rotationDeg);
         g.TranslateTransform(-pos.X, -pos.Y);
+    }
+
+    /// <summary>Purple Z/ZL button hanging off a trigger bar's inner end.</summary>
+    private void DrawZButton(Graphics g, PointF center, float rotationDeg, string label, GcButtons button)
+    {
+        float sink = Glow(button) * 8;
+        g.TranslateTransform(center.X, center.Y + sink);
+        g.RotateTransform(rotationDeg);
+
+        var rect = new RectangleF(-60, -24, 120, 48);
+        using (var path = Drawing.RoundedRect(rect, 24))
+        {
+            Color fill = Drawing.Lerp(Color.FromArgb(106, 99, 168), Theme.Accent, Glow(button) * 0.8f);
+            using (var brush = new SolidBrush(fill))
+                g.FillPath(brush, path);
+            using var pen = new Pen(Outline, 4);
+            g.DrawPath(pen, path);
+        }
+        DrawLabel(g, label, 17, FontStyle.Bold,
+            Glow(button) > 0.4f ? Theme.AccentText : Color.FromArgb(226, 222, 244), rect);
+
+        g.RotateTransform(-rotationDeg);
+        g.TranslateTransform(-center.X, -center.Y - sink);
     }
 
     private Color Lit(Color color, GcButtons button)
@@ -403,12 +436,12 @@ public sealed class ControllerVisual : Control
 
     private void DrawTopRow(Graphics g)
     {
-        DrawTriggerBar(g, new RectangleF(120, 14, 400, 52), "L", _lt, mirrored: false);
-        DrawTriggerBar(g, new RectangleF(880, 14, 400, 52), "R", _rt, mirrored: true);
-        DrawShoulderChip(g, new RectangleF(16, 14, 90, 52), "GL", GcButtons.GL);
-        DrawShoulderChip(g, new RectangleF(534, 14, 86, 52), "ZL", GcButtons.ZL);
-        DrawShoulderChip(g, new RectangleF(786, 14, 80, 52), "Z", GcButtons.Z);
-        DrawShoulderChip(g, new RectangleF(1294, 14, 90, 52), "GR", GcButtons.GR);
+        DrawTriggerBar(g, new RectangleF(126, 14, 460, 52), "L", _lt, mirrored: false);
+        DrawTriggerBar(g, new RectangleF(821, 14, 460, 52), "R", _rt, mirrored: true);
+        DrawShoulderChip(g, new RectangleF(16, 14, 94, 52), "GL", GcButtons.GL);
+        DrawShoulderChip(g, new RectangleF(1297, 14, 94, 52), "GR", GcButtons.GR);
+        DrawZButton(g, new PointF(548, 84), rotationDeg: -8, "ZL", GcButtons.ZL);
+        DrawZButton(g, new PointF(859, 84), rotationDeg: 8, "Z", GcButtons.Z);
         DrawPlayerLeds(g);
     }
 
