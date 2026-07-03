@@ -55,7 +55,7 @@ public sealed class TriggerCalibrationForm : Form
             Dock = DockStyle.Top,
             Height = 46,
             Padding = new Padding(12, 4, 12, 0),
-            ForeColor = Color.Firebrick,
+            ForeColor = Theme.Danger,
         };
 
         var buttonPanel = new FlowLayoutPanel
@@ -76,6 +76,10 @@ public sealed class TriggerCalibrationForm : Form
         Controls.Add(_stepLabel);
         Controls.Add(buttonPanel);
         CancelButton = cancelButton;
+
+        _continueButton.Tag = Theme.AccentTag;
+        Theme.Apply(this);
+        _liveLabel.ForeColor = Theme.TextMuted;
 
         _session.StartTriggerWizard();
         UpdateStep();

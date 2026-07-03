@@ -60,6 +60,9 @@ public sealed class StickCalibrationForm : Form
         Controls.Add(buttonPanel);
         CancelButton = cancelButton;
 
+        saveButton.Tag = Theme.AccentTag;
+        Theme.Apply(this);
+
         _session.StartStickCalibration();
 
         _refreshTimer = new System.Windows.Forms.Timer { Interval = 33 };

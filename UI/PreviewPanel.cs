@@ -57,7 +57,7 @@ public sealed class PreviewPanel : Control
         if (!_hasData)
         {
             TextRenderer.DrawText(g, "No input — controller disconnected", Font,
-                ClientRectangle, Color.Gray,
+                ClientRectangle, Theme.TextMuted,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
             return;
         }
@@ -84,10 +84,12 @@ public sealed class PreviewPanel : Control
     private void DrawStick(Graphics g, Rectangle bounds, ushort rawX, ushort rawY,
         double cx, double rx, double cy, double ry, string label)
     {
-        g.DrawEllipse(Pens.Gray, bounds);
+        using var borderPen = new Pen(Theme.TextMuted);
+        using var gridPen = new Pen(Theme.Border);
+        g.DrawEllipse(borderPen, bounds);
         var mid = new Point(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2);
-        g.DrawLine(Pens.LightGray, bounds.Left, mid.Y, bounds.Right, mid.Y);
-        g.DrawLine(Pens.LightGray, mid.X, bounds.Top, mid.X, bounds.Bottom);
+        g.DrawLine(gridPen, bounds.Left, mid.Y, bounds.Right, mid.Y);
+        g.DrawLine(gridPen, mid.X, bounds.Top, mid.X, bounds.Bottom);
 
         double nx = CalibrationData.Normalize(rawX, cx, rx);
         double ny = CalibrationData.Normalize(rawY, cy, ry);
@@ -100,32 +102,37 @@ public sealed class PreviewPanel : Control
         // Screen Y grows downward; stick Y grows upward.
         float px = (float)(mid.X + nx * bounds.Width / 2);
         float py = (float)(mid.Y - ny * bounds.Height / 2);
-        g.FillEllipse(Brushes.DodgerBlue, px - 5, py - 5, 10, 10);
+        using var dotBrush = new SolidBrush(Theme.Accent);
+        g.FillEllipse(dotBrush, px - 5, py - 5, 10, 10);
 
         TextRenderer.DrawText(g, label, Font,
-            new Point(bounds.Left + bounds.Width / 2 - 20, bounds.Bottom + 2), Color.DimGray);
+            new Point(bounds.Left + bounds.Width / 2 - 20, bounds.Bottom + 2), Theme.TextMuted);
     }
 
     private void DrawTrigger(Graphics g, Rectangle bounds, byte raw, int calibrated, string label)
     {
-        TextRenderer.DrawText(g, label, Font, new Point(bounds.Left - 26, bounds.Top + 3), Color.DimGray);
-        g.DrawRectangle(Pens.Gray, bounds);
+        TextRenderer.DrawText(g, label, Font, new Point(bounds.Left - 26, bounds.Top + 3), Theme.TextMuted);
+        using var borderPen = new Pen(Theme.Border);
+        g.DrawRectangle(borderPen, bounds);
 
         int rawWidth = (int)(bounds.Width * (raw / 255.0));
-        using (var rawBrush = new SolidBrush(Color.FromArgb(120, Color.DodgerBlue)))
+        using (var rawBrush = new SolidBrush(Color.FromArgb(120, Theme.Accent)))
             g.FillRectangle(rawBrush, bounds.Left + 1, bounds.Top + 1, rawWidth, bounds.Height - 2);
 
         int calX = bounds.Left + (int)(bounds.Width * (calibrated / 255.0));
-        using (var calPen = new Pen(Color.OrangeRed, 2))
+        using (var calPen = new Pen(Theme.Warning, 2))
             g.DrawLine(calPen, calX, bounds.Top, calX, bounds.Bottom);
 
         TextRenderer.DrawText(g, $"{raw} → {calibrated}", Font,
-            new Point(bounds.Right + 4, bounds.Top + 3), Color.DimGray);
+            new Point(bounds.Right + 4, bounds.Top + 3), Theme.TextMuted);
     }
 
     private void DrawButtons(Graphics g, Rectangle bounds)
     {
         const int chipWidth = 34, chipHeight = 22, gap = 4;
+        using var chipBrush = new SolidBrush(Theme.Card);
+        using var pressedBrush = new SolidBrush(Theme.Accent);
+        using var borderPen = new Pen(Theme.Border);
         int x = bounds.Left, y = bounds.Top;
         foreach (var (button, label) in ButtonChips)
         {
@@ -136,10 +143,10 @@ public sealed class PreviewPanel : Control
             }
             var chip = new Rectangle(x, y, chipWidth, chipHeight);
             bool pressed = _state.IsPressed(button);
-            g.FillRectangle(pressed ? Brushes.DodgerBlue : Brushes.WhiteSmoke, chip);
-            g.DrawRectangle(Pens.Gray, chip);
+            g.FillRectangle(pressed ? pressedBrush : chipBrush, chip);
+            g.DrawRectangle(borderPen, chip);
             TextRenderer.DrawText(g, label, Font, chip,
-                pressed ? Color.White : Color.DimGray,
+                pressed ? Theme.AccentText : Theme.TextMuted,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
             x += chipWidth + gap;
         }

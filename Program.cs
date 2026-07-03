@@ -17,6 +17,8 @@ internal static class Program
         }
 
         ApplicationConfiguration.Initialize();
+        Application.SetColorMode(SystemColorMode.System);
+        Theme.Initialize();
 
         if (!ViGEmBusPresent(out string? error))
         {

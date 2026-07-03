@@ -82,6 +82,10 @@ public sealed class PairWizardForm : Form
         Controls.Add(_statusLabel);
         CancelButton = cancelButton;
 
+        _pairButton.Tag = Theme.AccentTag;
+        Theme.Apply(this);
+        _statusLabel.ForeColor = Theme.TextMuted;
+
         _refreshTimer = new System.Windows.Forms.Timer { Interval = 750 };
         _refreshTimer.Tick += (_, _) => RefreshDevices();
         _refreshTimer.Start();

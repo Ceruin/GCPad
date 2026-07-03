@@ -49,7 +49,7 @@ public sealed class MainForm : Form
             Height = 44,
             Padding = new Padding(8, 7, 8, 0),
         };
-        var pairButton = new Button { Text = "Pair New Controller…", Width = 160, Height = 30 };
+        var pairButton = new Button { Text = "Pair New Controller…", Width = 170, Height = 32, Tag = Theme.AccentTag };
         pairButton.Click += (_, _) => ShowPairWizard();
         var startupCheck = new CheckBox
         {
@@ -162,6 +162,9 @@ public sealed class MainForm : Form
 
         _manager.Changed += OnManagerChanged;
 
+        Theme.Apply(this);
+        _detailStatus.ForeColor = Theme.TextMuted;
+
         _previewTimer = new System.Windows.Forms.Timer { Interval = 33 };
         _previewTimer.Tick += (_, _) => TickPreview();
         _previewTimer.Start();
@@ -209,8 +212,8 @@ public sealed class MainForm : Form
             };
             item.SubItems.Add(session.Status.ToString());
             item.ForeColor = session.Status == SessionStatus.Connected
-                ? Color.ForestGreen
-                : session.Status == SessionStatus.Connecting ? Color.DarkOrange : Color.DimGray;
+                ? Theme.Success
+                : session.Status == SessionStatus.Connecting ? Theme.Warning : Theme.TextMuted;
             if (session == selected)
                 item.Selected = true;
             _controllerList.Items.Add(item);
@@ -310,6 +313,7 @@ public sealed class MainForm : Form
         dialog.Controls.AddRange(new Control[] { textBox, okButton, cancelButton });
         dialog.AcceptButton = okButton;
         dialog.CancelButton = cancelButton;
+        Theme.Apply(dialog);
         textBox.SelectAll();
 
         return dialog.ShowDialog(this) == DialogResult.OK ? textBox.Text : null;
