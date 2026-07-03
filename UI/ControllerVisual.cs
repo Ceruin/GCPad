@@ -240,8 +240,13 @@ public sealed class ControllerVisual : Control
         // L/R trigger humps peeking above the shell's shoulders (sinking as the
         // analog triggers are pulled), with the ZL/Z buttons riding on top of
         // them like the real hardware's Z.
-        DrawTriggerHump(g, new PointF(408, 136), rotationDeg: -17, _lt, GcButtons.L);
-        DrawTriggerHump(g, new PointF(1002, 136), rotationDeg: 17, _rt, GcButtons.R);
+        DrawTriggerHump(g, new PointF(408, 146), rotationDeg: -17, _lt, GcButtons.L);
+        DrawTriggerHump(g, new PointF(1002, 146), rotationDeg: 17, _rt, GcButtons.R);
+
+        // ZL/Z tucked behind the shell's top edge next to the triggers,
+        // so they read as part of the hardware rather than floating UI.
+        DrawZButton(g, new PointF(548, 100), rotationDeg: -8, "ZL", GcButtons.ZL);
+        DrawZButton(g, new PointF(859, 100), rotationDeg: 8, "Z", GcButtons.Z);
 
         // Dark gate wells behind the stick and C-stick octagon holes.
         FillCircle(g, GateColor, StickCenter, 150);
@@ -271,9 +276,21 @@ public sealed class ControllerVisual : Control
             var (button, glyph) = chipGlyphs[i];
             using var brush = new SolidBrush(Drawing.Lerp(BarColor, Theme.Accent, Glow(button) * 0.9f));
             g.FillRectangle(brush, ChipCenters[i].X - 50, ChipCenters[i].Y - 50, 100, 100);
-            DrawGlyph(g, glyph, 36,
-                Glow(button) > 0.4f ? Theme.AccentText : Color.FromArgb(196, 192, 232),
-                CenteredRect(ChipCenters[i], 100));
+
+            // Hardware-style markings: ● (capture), house (home), C (chat).
+            Color mark = Glow(button) > 0.4f ? Theme.AccentText : Color.FromArgb(196, 192, 232);
+            switch (i)
+            {
+                case 0:
+                    FillCircle(g, mark, ChipCenters[i], 21);
+                    break;
+                case 1:
+                    DrawGlyph(g, glyph, 34, mark, CenteredRect(ChipCenters[i], 100));
+                    break;
+                case 2:
+                    DrawLabel(g, "C", 30, FontStyle.Bold, mark, CenteredRect(ChipCenters[i], 100));
+                    break;
+            }
         }
 
         DrawDpadFill(g);
@@ -312,8 +329,8 @@ public sealed class ControllerVisual : Control
         g.TranslateTransform(center.X, center.Y + sink);
         g.RotateTransform(rotationDeg);
 
-        var rect = new RectangleF(-60, -24, 120, 48);
-        using (var path = Drawing.RoundedRect(rect, 24))
+        var rect = new RectangleF(-60, -26, 120, 52);
+        using (var path = Drawing.RoundedRect(rect, 26))
         {
             Color fill = Drawing.Lerp(Color.FromArgb(106, 99, 168), Theme.Accent, Glow(button) * 0.8f);
             using (var brush = new SolidBrush(fill))
@@ -321,8 +338,10 @@ public sealed class ControllerVisual : Control
             using var pen = new Pen(Outline, 4);
             g.DrawPath(pen, path);
         }
-        DrawLabel(g, label, 17, FontStyle.Bold,
-            Glow(button) > 0.4f ? Theme.AccentText : Color.FromArgb(226, 222, 244), rect);
+        // Label sits in the upper half — the lower half hides behind the shell.
+        DrawLabel(g, label, 15, FontStyle.Bold,
+            Glow(button) > 0.4f ? Theme.AccentText : Color.FromArgb(226, 222, 244),
+            new RectangleF(rect.X, rect.Y - 8, rect.Width, rect.Height));
 
         g.RotateTransform(-rotationDeg);
         g.TranslateTransform(-center.X, -center.Y - sink);
@@ -440,8 +459,6 @@ public sealed class ControllerVisual : Control
         DrawTriggerBar(g, new RectangleF(821, 14, 460, 52), "R", _rt, mirrored: true);
         DrawShoulderChip(g, new RectangleF(16, 14, 94, 52), "GL", GcButtons.GL);
         DrawShoulderChip(g, new RectangleF(1297, 14, 94, 52), "GR", GcButtons.GR);
-        DrawZButton(g, new PointF(548, 84), rotationDeg: -8, "ZL", GcButtons.ZL);
-        DrawZButton(g, new PointF(859, 84), rotationDeg: 8, "Z", GcButtons.Z);
         DrawPlayerLeds(g);
     }
 
