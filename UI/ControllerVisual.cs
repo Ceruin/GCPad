@@ -313,18 +313,10 @@ public sealed class ControllerVisual : Control
         g.TranslateTransform(pos.X, pos.Y);
         g.RotateTransform(rotationDeg);
 
-        var rect = new RectangleF(-120, -50, 240, 100);
-        Color fill = Drawing.Lerp(Color.FromArgb(203, 203, 209), Color.FromArgb(146, 146, 154), pull);
-        using (var brush = new SolidBrush(fill))
-            g.FillEllipse(brush, rect.X, rect.Y, rect.Width, rect.Height);
-        using (var highlight = new Pen(Color.FromArgb(120, Color.White), 5))
-            g.DrawArc(highlight, rect.X + 18, rect.Y + 10, rect.Width - 36, rect.Height - 20, 200, 140);
-        using (var pen = new Pen(Outline, 4))
-            g.DrawEllipse(pen, rect.X, rect.Y, rect.Width, rect.Height);
-
-        // ZL/Z mounted across the trigger's center, like the real Z button.
-        float zSink = Glow(zButton) * 8;
-        var zRect = new RectangleF(-75, -76 + zSink, 150, 62);
+        // ZL/Z first — recessed behind the trigger, peeking above its top edge
+        // like the real hardware; pressing it sinks it further behind.
+        float zSink = Glow(zButton) * 10;
+        var zRect = new RectangleF(-75, -98 + zSink, 150, 62);
         using (var zPath = Drawing.RoundedRect(zRect, 31))
         {
             Color zFill = Drawing.Lerp(Color.FromArgb(106, 99, 168), Theme.Accent, Glow(zButton) * 0.8f);
@@ -333,8 +325,19 @@ public sealed class ControllerVisual : Control
             using var zPen = new Pen(Outline, 4);
             g.DrawPath(zPen, zPath);
         }
-        DrawLabel(g, zLabel, 20, FontStyle.Bold,
-            Glow(zButton) > 0.4f ? Theme.AccentText : Color.FromArgb(226, 222, 244), zRect);
+        DrawLabel(g, zLabel, 17, FontStyle.Bold,
+            Glow(zButton) > 0.4f ? Theme.AccentText : Color.FromArgb(226, 222, 244),
+            new RectangleF(zRect.X, zRect.Y - 10, zRect.Width, zRect.Height));
+
+        // Trigger body in front.
+        var rect = new RectangleF(-120, -50, 240, 100);
+        Color fill = Drawing.Lerp(Color.FromArgb(203, 203, 209), Color.FromArgb(146, 146, 154), pull);
+        using (var brush = new SolidBrush(fill))
+            g.FillEllipse(brush, rect.X, rect.Y, rect.Width, rect.Height);
+        using (var highlight = new Pen(Color.FromArgb(120, Color.White), 5))
+            g.DrawArc(highlight, rect.X + 18, rect.Y + 10, rect.Width - 36, rect.Height - 20, 200, 140);
+        using (var pen = new Pen(Outline, 4))
+            g.DrawEllipse(pen, rect.X, rect.Y, rect.Width, rect.Height);
 
         g.RotateTransform(-rotationDeg);
         g.TranslateTransform(-pos.X, -pos.Y);
