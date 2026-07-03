@@ -18,6 +18,11 @@ public sealed class PillButton : Button
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public bool IsAccent { get; set; }
 
+    /// <summary>Optional Segoe MDL2 Assets glyph drawn before the text (e.g. "").</summary>
+    [Browsable(false)]
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public string? IconGlyph { get; set; }
+
     public PillButton()
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
@@ -95,8 +100,31 @@ public sealed class PillButton : Button
             g.DrawPath(pen, path);
         }
 
-        TextRenderer.DrawText(g, Text, Font, ClientRectangle, text,
-            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        if (string.IsNullOrEmpty(IconGlyph))
+        {
+            TextRenderer.DrawText(g, Text, Font, ClientRectangle, text,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        }
+        else
+        {
+            // Icon + text centered together as one group.
+            using var iconFont = new Font("Segoe MDL2 Assets", Font.Size);
+            var iconSize = TextRenderer.MeasureText(g, IconGlyph, iconFont, Size,
+                TextFormatFlags.NoPadding);
+            var textSize = TextRenderer.MeasureText(g, Text, Font, Size,
+                TextFormatFlags.NoPadding);
+            const int gap = 6;
+            int groupWidth = iconSize.Width + (textSize.Width > 0 ? gap + textSize.Width : 0);
+            int x = (Width - groupWidth) / 2;
+
+            TextRenderer.DrawText(g, IconGlyph, iconFont,
+                new Rectangle(x, 0, iconSize.Width, Height), text,
+                TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter);
+            if (textSize.Width > 0)
+                TextRenderer.DrawText(g, Text, Font,
+                    new Rectangle(x + iconSize.Width + gap, 0, textSize.Width, Height), text,
+                    TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter);
+        }
     }
 
     protected override void Dispose(bool disposing)

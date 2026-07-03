@@ -154,6 +154,14 @@ public sealed class ControllerVisual : Control
         g.DrawString(text, font, brush, rect, Centered);
     }
 
+    /// <summary>Draws a Segoe MDL2 Assets icon glyph (Windows' built-in icon font).</summary>
+    private static void DrawGlyph(Graphics g, string glyph, float emSize, Color color, RectangleF rect)
+    {
+        using var font = new Font("Segoe MDL2 Assets", emSize);
+        using var brush = new SolidBrush(color);
+        g.DrawString(glyph, font, brush, rect, Centered);
+    }
+
     private void ApplyDesignTransform(Graphics g)
     {
         float scale = Math.Min(Width / DesignW, Height / DesignH);
@@ -229,6 +237,11 @@ public sealed class ControllerVisual : Control
 
     private void DrawUnderLayer(Graphics g)
     {
+        // L/R trigger humps peeking above the shell's shoulders; they sink
+        // down as the analog triggers are pulled.
+        DrawTriggerHump(g, new PointF(408, 136), rotationDeg: -17, _lt, GcButtons.L);
+        DrawTriggerHump(g, new PointF(1002, 136), rotationDeg: 17, _rt, GcButtons.R);
+
         // Dark gate wells behind the stick and C-stick octagon holes.
         FillCircle(g, GateColor, StickCenter, 150);
         FillCircle(g, COctagon, CCenter, 112);
@@ -246,21 +259,40 @@ public sealed class ControllerVisual : Control
         FillRotatedPill(g, Lit(XyColor, GcButtons.Y), YCenter, 165, 100, -13);
         DrawLabel(g, "Y", 30, FontStyle.Bold, XyLetter, CenteredRect(YCenter, 90));
 
-        // Capture / Home / Chat chips behind the three top holes.
+        // Capture / Home / Chat chips behind the three top holes,
+        // with proper icon glyphs (camera, home, chat bubble).
         var chipGlyphs = new (GcButtons Button, string Glyph)[]
         {
-            (GcButtons.Capture, "▣"), (GcButtons.Home, "⌂"), (GcButtons.Chat, "C"),
+            (GcButtons.Capture, ""), (GcButtons.Home, ""), (GcButtons.Chat, ""),
         };
         for (int i = 0; i < 3; i++)
         {
             var (button, glyph) = chipGlyphs[i];
             using var brush = new SolidBrush(Drawing.Lerp(ChipColor, Theme.Accent, Glow(button) * 0.9f));
             g.FillRectangle(brush, ChipCenters[i].X - 50, ChipCenters[i].Y - 50, 100, 100);
-            DrawLabel(g, glyph, 26, FontStyle.Regular,
+            DrawGlyph(g, glyph, 30,
                 Glow(button) > 0.4f ? Theme.AccentText : ChipIcon, CenteredRect(ChipCenters[i], 100));
         }
 
         DrawDpadFill(g);
+    }
+
+    /// <summary>Gray shoulder trigger visible above the shell edge; sinks with analog pull.</summary>
+    private void DrawTriggerHump(Graphics g, PointF center, float rotationDeg, float pull, GcButtons digital)
+    {
+        float sink = pull * 18 + Glow(digital) * 8;
+        var pos = new PointF(center.X, center.Y + sink);
+
+        g.TranslateTransform(pos.X, pos.Y);
+        g.RotateTransform(rotationDeg);
+        var rect = new RectangleF(-120, -50, 240, 100);
+        Color fill = Drawing.Lerp(Color.FromArgb(201, 201, 206), Color.FromArgb(140, 140, 148), pull);
+        using (var brush = new SolidBrush(fill))
+            g.FillEllipse(brush, rect.X, rect.Y, rect.Width, rect.Height);
+        using (var pen = new Pen(Outline, 4))
+            g.DrawEllipse(pen, rect.X, rect.Y, rect.Width, rect.Height);
+        g.RotateTransform(-rotationDeg);
+        g.TranslateTransform(-pos.X, -pos.Y);
     }
 
     private Color Lit(Color color, GcButtons button)

@@ -52,7 +52,7 @@ public sealed class MainForm : Form
             Height = 52,
             Padding = new Padding(14, 9, 8, 0),
         };
-        var pairButton = new PillButton { Text = "＋  Pair New Controller", Width = 190, IsAccent = true };
+        var pairButton = new PillButton { Text = "Pair New Controller", Width = 200, IsAccent = true, IconGlyph = "" };
         pairButton.Click += (_, _) => ShowPairWizard();
         var startupCheck = new CheckBox
         {
@@ -120,13 +120,13 @@ public sealed class MainForm : Form
         _detailStatus = new Label { Dock = DockStyle.Top, Height = 22 };
 
         var actionRow = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 44, Padding = new Padding(0, 6, 0, 0) };
-        _connectButton = MakeActionButton(actionRow, "Connect", 96, (_, _) => ConnectSelected());
-        _renameButton = MakeActionButton(actionRow, "Rename", 92, (_, _) => RenameSelected());
-        _calibrateSticksButton = MakeActionButton(actionRow, "Calibrate Sticks", 136,
+        _connectButton = MakeActionButton(actionRow, "Connect", "", 112, (_, _) => ConnectSelected());
+        _renameButton = MakeActionButton(actionRow, "Rename", "", 108, (_, _) => RenameSelected());
+        _calibrateSticksButton = MakeActionButton(actionRow, "Sticks", "", 100,
             (_, _) => RunDialogOnSelected(s => new StickCalibrationForm(s)));
-        _calibrateTriggersButton = MakeActionButton(actionRow, "Calibrate Triggers", 148,
+        _calibrateTriggersButton = MakeActionButton(actionRow, "Triggers", "", 110,
             (_, _) => RunDialogOnSelected(s => new TriggerCalibrationForm(s)));
-        _forgetButton = MakeActionButton(actionRow, "Forget", 86, (_, _) => ForgetSelected());
+        _forgetButton = MakeActionButton(actionRow, "Forget", "", 104, (_, _) => ForgetSelected());
 
         var optionsRow = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 34, Padding = new Padding(0, 6, 0, 0) };
         _autoReconnectCheck = new CheckBox { Text = "Reconnect automatically", AutoSize = true, Padding = new Padding(0, 3, 12, 0) };
@@ -195,9 +195,10 @@ public sealed class MainForm : Form
         }
     }
 
-    private static PillButton MakeActionButton(FlowLayoutPanel parent, string text, int width, EventHandler onClick)
+    private static PillButton MakeActionButton(FlowLayoutPanel parent, string text, string iconGlyph,
+        int width, EventHandler onClick)
     {
-        var button = new PillButton { Text = text, Width = width, Margin = new Padding(0, 0, 8, 0) };
+        var button = new PillButton { Text = text, IconGlyph = iconGlyph, Width = width, Margin = new Padding(0, 0, 8, 0) };
         button.Click += onClick;
         parent.Controls.Add(button);
         return button;

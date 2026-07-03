@@ -70,9 +70,9 @@ public sealed class PairWizardForm : Form
             Height = 42,
             Padding = new Padding(6),
         };
-        _pairButton = new Controls.PillButton { Text = "Pair", Width = 100, Enabled = false, IsAccent = true };
+        _pairButton = new Controls.PillButton { Text = "Pair", Width = 110, Enabled = false, IsAccent = true, IconGlyph = "" };
         _pairButton.Click += async (_, _) => await PairSelectedAsync();
-        var cancelButton = new Controls.PillButton { Text = "Cancel", Width = 100, DialogResult = DialogResult.Cancel };
+        var cancelButton = new Controls.PillButton { Text = "Cancel", Width = 108, DialogResult = DialogResult.Cancel, IconGlyph = "" };
         buttonPanel.Controls.Add(_pairButton);
         buttonPanel.Controls.Add(cancelButton);
 
