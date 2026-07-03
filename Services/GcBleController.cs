@@ -1,0 +1,279 @@
+using Windows.Devices.Bluetooth;
+using Windows.Devices.Bluetooth.GenericAttributeProfile;
+using Windows.Storage.Streams;
+using GCPad.Protocol;
+
+namespace GCPad.Services;
+
+/// <summary>
+/// One BLE link to a physical NSO GameCube controller: connect, GATT discovery,
+/// handshake identification, input-report subscription, LED and rumble commands.
+///
+/// Connection sequence ported from the upstream bleak backend: probe each writable
+/// characteristic with the SPI-read handshake (only the controller accepts it),
+/// then locate the command channel — the vendor service exposes three
+/// write-without-response characteristics and the command channel is the second
+/// by attribute handle. Writing commands elsewhere is silently ignored.
+/// </summary>
+public sealed class GcBleController : IDisposable
+{
+    private BluetoothLEDevice? _device;
+    private GattCharacteristic? _handshakeChar;
+    private GattCharacteristic? _cmdChar;
+    private readonly List<GattCharacteristic> _subscribed = new();
+    private BluetoothLEPreferredConnectionParametersRequest? _connectionParamsRequest;
+    private bool _disconnectRaised;
+
+    public ulong Address { get; private set; }
+
+    public bool IsConnected => _device?.ConnectionStatus == BluetoothConnectionStatus.Connected
+                               && _handshakeChar != null;
+
+    /// <summary>Raised on a WinRT thread-pool thread for every decoded input report.</summary>
+    public event Action<GcInputState>? InputReceived;
+
+    /// <summary>Raised once when the link drops, however it drops.</summary>
+    public event Action? Disconnected;
+
+    /// <summary>
+    /// Connects and initializes the controller. Returns false if the device is not
+    /// reachable or does not respond like an NSO GC controller.
+    /// </summary>
+    public async Task<bool> ConnectAsync(ulong address, BluetoothAddressType addressType,
+        int slotIndex, Action<string> onStatus)
+    {
+        Address = address;
+        _disconnectRaised = false;
+
+        onStatus("Connecting…");
+        _device = await BluetoothLEDevice.FromBluetoothAddressAsync(address, addressType);
+        if (_device is null && addressType == BluetoothAddressType.Public)
+            _device = await BluetoothLEDevice.FromBluetoothAddressAsync(
+                address, BluetoothAddressType.Random);
+        if (_device is null)
+        {
+            onStatus("Controller not reachable");
+            return false;
+        }
+
+        _device.ConnectionStatusChanged += OnConnectionStatusChanged;
+        RequestLowLatencyConnection();
+
+        // Uncached forces real service discovery, which is what actually opens the link.
+        onStatus("Discovering services…");
+        var servicesResult = await _device.GetGattServicesAsync(BluetoothCacheMode.Uncached);
+        if (servicesResult.Status != GattCommunicationStatus.Success)
+        {
+            onStatus($"Service discovery failed ({servicesResult.Status})");
+            Cleanup();
+            return false;
+        }
+
+        var writeChars = new List<GattCharacteristic>();
+        var notifyChars = new List<GattCharacteristic>();
+        var servicesChars = new Dictionary<GattDeviceService, List<GattCharacteristic>>();
+
+        foreach (var service in servicesResult.Services)
+        {
+            var charsResult = await service.GetCharacteristicsAsync(BluetoothCacheMode.Uncached);
+            if (charsResult.Status != GattCommunicationStatus.Success)
+                continue;
+            var chars = charsResult.Characteristics.ToList();
+            servicesChars[service] = chars;
+            foreach (var ch in chars)
+            {
+                var props = ch.CharacteristicProperties;
+                if (props.HasFlag(GattCharacteristicProperties.Notify) ||
+                    props.HasFlag(GattCharacteristicProperties.Indicate))
+                    notifyChars.Add(ch);
+                if (props.HasFlag(GattCharacteristicProperties.Write) ||
+                    props.HasFlag(GattCharacteristicProperties.WriteWithoutResponse))
+                    writeChars.Add(ch);
+            }
+        }
+
+        if (writeChars.Count == 0)
+        {
+            onStatus("No writable characteristics — not a controller");
+            Cleanup();
+            return false;
+        }
+
+        onStatus("Identifying controller…");
+        foreach (var ch in writeChars)
+        {
+            if (await TryWriteAsync(ch, GcProtocol.HandshakeCommand) ||
+                await TryWriteAsync(ch, GcProtocol.FallbackHandshake))
+            {
+                _handshakeChar = ch;
+                break;
+            }
+        }
+
+        if (_handshakeChar is null)
+        {
+            onStatus("Handshake rejected — not an NSO controller");
+            Cleanup();
+            return false;
+        }
+
+        // Command channel: 2nd write-without-response characteristic (by handle)
+        // of the service that has at least three of them.
+        foreach (var (_, chars) in servicesChars)
+        {
+            var wnr = chars
+                .Where(c => c.CharacteristicProperties
+                    .HasFlag(GattCharacteristicProperties.WriteWithoutResponse))
+                .OrderBy(c => c.AttributeHandle)
+                .ToList();
+            if (wnr.Count >= 3)
+            {
+                _cmdChar = wnr[1];
+                break;
+            }
+        }
+
+        onStatus("Subscribing to input…");
+        foreach (var ch in notifyChars)
+        {
+            var cccd = ch.CharacteristicProperties.HasFlag(GattCharacteristicProperties.Notify)
+                ? GattClientCharacteristicConfigurationDescriptorValue.Notify
+                : GattClientCharacteristicConfigurationDescriptorValue.Indicate;
+            try
+            {
+                var status = await ch.WriteClientCharacteristicConfigurationDescriptorAsync(cccd);
+                if (status == GattCommunicationStatus.Success)
+                {
+                    ch.ValueChanged += OnValueChanged;
+                    _subscribed.Add(ch);
+                }
+            }
+            catch (Exception)
+            {
+                // Non-input characteristics may refuse subscription; that's fine.
+            }
+        }
+
+        if (_subscribed.Count == 0)
+        {
+            onStatus("Could not subscribe to input reports");
+            Cleanup();
+            return false;
+        }
+
+        // Init: default report stream + player LED on the command channel,
+        // then full-report mode on the handshake characteristic.
+        var cmdTarget = _cmdChar ?? _handshakeChar;
+        await TryWriteAsync(cmdTarget, GcProtocol.DefaultReportCommand, forceNoResponse: true);
+        await TryWriteAsync(cmdTarget, GcProtocol.BuildLedCommand(slotIndex), forceNoResponse: true);
+        await TryWriteAsync(_handshakeChar, GcProtocol.SetInputModeCommand);
+
+        onStatus("Connected");
+        return true;
+    }
+
+    /// <summary>Sets the player-indicator LEDs (slot 0 = P1).</summary>
+    public Task SetPlayerLedAsync(int slotIndex)
+        => WriteCommandAsync(GcProtocol.BuildLedCommand(slotIndex));
+
+    /// <summary>Turns rumble on or off (the BLE protocol is a simple on/off).</summary>
+    public Task SetRumbleAsync(bool on)
+        => WriteCommandAsync(GcProtocol.BuildRumbleCommand(on));
+
+    private async Task WriteCommandAsync(byte[] command)
+    {
+        var target = _cmdChar ?? _handshakeChar;
+        if (target is null || !IsConnected)
+            return;
+        await TryWriteAsync(target, command, forceNoResponse: true);
+    }
+
+    private static async Task<bool> TryWriteAsync(GattCharacteristic ch, byte[] data,
+        bool forceNoResponse = false)
+    {
+        var option = !forceNoResponse &&
+                     ch.CharacteristicProperties.HasFlag(GattCharacteristicProperties.Write)
+            ? GattWriteOption.WriteWithResponse
+            : GattWriteOption.WriteWithoutResponse;
+        try
+        {
+            var writer = new DataWriter();
+            writer.WriteBytes(data);
+            var status = await ch.WriteValueAsync(writer.DetachBuffer(), option);
+            return status == GattCommunicationStatus.Success;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    private void OnValueChanged(GattCharacteristic sender, GattValueChangedEventArgs args)
+    {
+        var buffer = args.CharacteristicValue;
+        if (buffer.Length < 30)
+            return; // command response, not an input report
+
+        var bytes = new byte[buffer.Length];
+        DataReader.FromBuffer(buffer).ReadBytes(bytes);
+
+        if (GcProtocol.TryParse(bytes, out var state))
+            InputReceived?.Invoke(state);
+    }
+
+    private void RequestLowLatencyConnection()
+    {
+        // ThroughputOptimized negotiates ~7.5–15 ms connection intervals instead of
+        // Windows' 30–60 ms default. Win11-only API; the request object must stay
+        // alive for the parameters to remain in effect.
+        if (Environment.OSVersion.Version.Build < 22000 || _device is null)
+            return;
+        try
+        {
+            _connectionParamsRequest = _device.RequestPreferredConnectionParameters(
+                BluetoothLEPreferredConnectionParameters.ThroughputOptimized);
+        }
+        catch (Exception)
+        {
+            // Best-effort optimization; stock latency still works.
+        }
+    }
+
+    private void OnConnectionStatusChanged(BluetoothLEDevice sender, object args)
+    {
+        if (sender.ConnectionStatus == BluetoothConnectionStatus.Disconnected)
+            RaiseDisconnected();
+    }
+
+    private void RaiseDisconnected()
+    {
+        if (_disconnectRaised)
+            return;
+        _disconnectRaised = true;
+        Cleanup();
+        Disconnected?.Invoke();
+    }
+
+    private void Cleanup()
+    {
+        foreach (var ch in _subscribed)
+        {
+            try { ch.ValueChanged -= OnValueChanged; } catch { }
+        }
+        _subscribed.Clear();
+        _handshakeChar = null;
+        _cmdChar = null;
+        _connectionParamsRequest = null;
+
+        if (_device != null)
+        {
+            _device.ConnectionStatusChanged -= OnConnectionStatusChanged;
+            _device.Dispose();
+            _device = null;
+        }
+    }
+
+    public void Disconnect() => RaiseDisconnected();
+
+    public void Dispose() => Cleanup();
+}
