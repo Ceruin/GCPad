@@ -40,6 +40,7 @@ public sealed class MainForm : Form
         _store = store;
 
         Text = "GCPad — NSO GameCube Controller Companion";
+        try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
         ClientSize = new Size(1010, 620);
         MinimumSize = new Size(920, 560);
         StartPosition = FormStartPosition.CenterScreen;
