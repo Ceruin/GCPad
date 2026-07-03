@@ -40,8 +40,11 @@ public sealed class ControllerVisual : Control
     private static readonly Color StartColor = Color.FromArgb(225, 225, 232);
     private static readonly Color TickYellow = Color.FromArgb(217, 195, 63);
 
-    // ── Design space = shell image pixels ──
-    private const float DesignW = 1407f, DesignH = 1118f;
+    // ── Design space = shell image pixels + header row above ──
+    private const float DesignW = 1407f, DesignH = 1158f;
+
+    /// <summary>Vertical gap between the top strip and the shell artwork.</summary>
+    private const float ShellOffsetY = 40f;
 
     // Hole anchors measured from the artwork (blob centroids).
     private static readonly PointF StickCenter = new(308, 410);   // octagon hole, bbox 262px
@@ -183,7 +186,7 @@ public sealed class ControllerVisual : Control
         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
         g.Clear(Color.Transparent);
         ApplyDesignTransform(g);
-        g.DrawImage(ShellImage.Value, 0, 0, DesignW, DesignH);
+        g.DrawImage(ShellImage.Value, 0, ShellOffsetY, DesignW, DesignH - ShellOffsetY);
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -195,21 +198,27 @@ public sealed class ControllerVisual : Control
 
         EnsureShellCache();
 
-        ApplyDesignTransform(g);
-
         // Layer 1: fills that show through the shell's punched holes.
-        // Everything is oversized — the shell covers the excess.
+        // Everything is oversized — the shell covers the excess. Image-space
+        // layers are shifted down to give the top strip breathing room.
+        ApplyDesignTransform(g);
+        g.TranslateTransform(0, ShellOffsetY);
         DrawUnderLayer(g);
 
-        // Layer 2: the shell artwork.
+        // Layer 2: the shell artwork (offset baked into the cache).
         g.ResetTransform();
         g.DrawImageUnscaled(_shellCache, 0, 0);
-        ApplyDesignTransform(g);
 
         // Layer 3: parts that physically sit on top of the shell.
-        DrawTopRow(g);
+        ApplyDesignTransform(g);
+        g.TranslateTransform(0, ShellOffsetY);
         DrawStickCap(g, StickCenter, StickCapRadius, StickTravel, _lx, _ly, CapGray, grooves: true, label: null);
         DrawStickCap(g, CCenter, CCapRadius, CTravel, _rx, _ry, CCap, grooves: false, label: "C");
+
+        // Top strip in un-shifted design space.
+        g.ResetTransform();
+        ApplyDesignTransform(g);
+        DrawTopRow(g);
 
         g.ResetTransform();
 
@@ -240,13 +249,8 @@ public sealed class ControllerVisual : Control
         // L/R trigger humps peeking above the shell's shoulders (sinking as the
         // analog triggers are pulled), with the ZL/Z buttons riding on top of
         // them like the real hardware's Z.
-        DrawTriggerHump(g, new PointF(408, 146), rotationDeg: -17, _lt, GcButtons.L);
-        DrawTriggerHump(g, new PointF(1002, 146), rotationDeg: 17, _rt, GcButtons.R);
-
-        // ZL/Z tucked behind the shell's top edge next to the triggers,
-        // so they read as part of the hardware rather than floating UI.
-        DrawZButton(g, new PointF(548, 100), rotationDeg: -8, "ZL", GcButtons.ZL);
-        DrawZButton(g, new PointF(859, 100), rotationDeg: 8, "Z", GcButtons.Z);
+        DrawTriggerHump(g, new PointF(408, 146), rotationDeg: -17, _lt, GcButtons.L, "ZL", GcButtons.ZL);
+        DrawTriggerHump(g, new PointF(1002, 146), rotationDeg: 17, _rt, GcButtons.R, "Z", GcButtons.Z);
 
         // Dark gate wells behind the stick and C-stick octagon holes.
         FillCircle(g, GateColor, StickCenter, 150);
@@ -301,7 +305,7 @@ public sealed class ControllerVisual : Control
     /// pull), with the purple ZL/Z button perched on its inner end.
     /// </summary>
     private void DrawTriggerHump(Graphics g, PointF center, float rotationDeg, float pull,
-        GcButtons digital)
+        GcButtons digital, string zLabel, GcButtons zButton)
     {
         float sink = pull * 18 + Glow(digital) * 8;
         var pos = new PointF(center.X, center.Y + sink);
@@ -318,33 +322,22 @@ public sealed class ControllerVisual : Control
         using (var pen = new Pen(Outline, 4))
             g.DrawEllipse(pen, rect.X, rect.Y, rect.Width, rect.Height);
 
+        // ZL/Z mounted across the trigger's center, like the real Z button.
+        float zSink = Glow(zButton) * 8;
+        var zRect = new RectangleF(-75, -76 + zSink, 150, 62);
+        using (var zPath = Drawing.RoundedRect(zRect, 31))
+        {
+            Color zFill = Drawing.Lerp(Color.FromArgb(106, 99, 168), Theme.Accent, Glow(zButton) * 0.8f);
+            using (var brush = new SolidBrush(zFill))
+                g.FillPath(brush, zPath);
+            using var zPen = new Pen(Outline, 4);
+            g.DrawPath(zPen, zPath);
+        }
+        DrawLabel(g, zLabel, 20, FontStyle.Bold,
+            Glow(zButton) > 0.4f ? Theme.AccentText : Color.FromArgb(226, 222, 244), zRect);
+
         g.RotateTransform(-rotationDeg);
         g.TranslateTransform(-pos.X, -pos.Y);
-    }
-
-    /// <summary>Purple Z/ZL button hanging off a trigger bar's inner end.</summary>
-    private void DrawZButton(Graphics g, PointF center, float rotationDeg, string label, GcButtons button)
-    {
-        float sink = Glow(button) * 8;
-        g.TranslateTransform(center.X, center.Y + sink);
-        g.RotateTransform(rotationDeg);
-
-        var rect = new RectangleF(-60, -26, 120, 52);
-        using (var path = Drawing.RoundedRect(rect, 26))
-        {
-            Color fill = Drawing.Lerp(Color.FromArgb(106, 99, 168), Theme.Accent, Glow(button) * 0.8f);
-            using (var brush = new SolidBrush(fill))
-                g.FillPath(brush, path);
-            using var pen = new Pen(Outline, 4);
-            g.DrawPath(pen, path);
-        }
-        // Label sits in the upper half — the lower half hides behind the shell.
-        DrawLabel(g, label, 15, FontStyle.Bold,
-            Glow(button) > 0.4f ? Theme.AccentText : Color.FromArgb(226, 222, 244),
-            new RectangleF(rect.X, rect.Y - 8, rect.Width, rect.Height));
-
-        g.RotateTransform(-rotationDeg);
-        g.TranslateTransform(-center.X, -center.Y - sink);
     }
 
     private Color Lit(Color color, GcButtons button)
