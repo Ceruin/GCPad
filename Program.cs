@@ -20,6 +20,13 @@ internal static class Program
         Application.SetColorMode(SystemColorMode.System);
         Theme.Initialize();
 
+        // Hidden dev flag: render the controller visual to a PNG and exit.
+        if (args.Length >= 2 && args[0] == "--render-preview")
+        {
+            RenderPreview(args[1]);
+            return;
+        }
+
         if (!ViGEmBusPresent(out string? error))
         {
             MessageBox.Show(
@@ -38,6 +45,17 @@ internal static class Program
 
         bool startMinimized = args.Contains("--minimized", StringComparer.OrdinalIgnoreCase);
         Application.Run(new MainForm(manager, store, startMinimized));
+    }
+
+    private static void RenderPreview(string path)
+    {
+        using var visual = new ControllerVisual { Size = new Size(780, 660), BackColor = UI.Theme.Background };
+        visual.SetPreviewState(dim: 0f,
+            lx: 0.55f, ly: 0.35f, rx: -0.4f, ry: -0.3f, lt: 0.65f, rt: 0.2f,
+            pressed: Protocol.GcButtons.A | Protocol.GcButtons.DpadRight);
+        using var bmp = new Bitmap(visual.Width, visual.Height);
+        visual.DrawToBitmap(bmp, new Rectangle(Point.Empty, visual.Size));
+        bmp.Save(path, System.Drawing.Imaging.ImageFormat.Png);
     }
 
     private static bool ViGEmBusPresent(out string? error)
