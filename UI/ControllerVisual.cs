@@ -249,8 +249,8 @@ public sealed class ControllerVisual : Control
         // L/R trigger humps peeking above the shell's shoulders (sinking as the
         // analog triggers are pulled), with the ZL/Z buttons riding on top of
         // them like the real hardware's Z.
-        DrawTriggerHump(g, new PointF(408, 146), rotationDeg: -17, _lt, GcButtons.L, "ZL", GcButtons.ZL);
-        DrawTriggerHump(g, new PointF(1002, 146), rotationDeg: 17, _rt, GcButtons.R, "Z", GcButtons.Z);
+        DrawTriggerHump(g, new PointF(408, 146), rotationDeg: -17, _lt, GcButtons.L, "ZL", GcButtons.ZL, outwardSign: -1);
+        DrawTriggerHump(g, new PointF(1002, 146), rotationDeg: 17, _rt, GcButtons.R, "Z", GcButtons.Z, outwardSign: 1);
 
         // Dark gate wells behind the stick and C-stick octagon holes.
         FillCircle(g, GateColor, StickCenter, 150);
@@ -305,7 +305,7 @@ public sealed class ControllerVisual : Control
     /// pull), with the purple ZL/Z button perched on its inner end.
     /// </summary>
     private void DrawTriggerHump(Graphics g, PointF center, float rotationDeg, float pull,
-        GcButtons digital, string zLabel, GcButtons zButton)
+        GcButtons digital, string zLabel, GcButtons zButton, float outwardSign)
     {
         float sink = pull * 18 + Glow(digital) * 8;
         var pos = new PointF(center.X, center.Y + sink);
@@ -313,23 +313,7 @@ public sealed class ControllerVisual : Control
         g.TranslateTransform(pos.X, pos.Y);
         g.RotateTransform(rotationDeg);
 
-        // ZL/Z first — recessed behind the trigger, peeking above its top edge
-        // like the real hardware; pressing it sinks it further behind.
-        float zSink = Glow(zButton) * 10;
-        var zRect = new RectangleF(-75, -98 + zSink, 150, 62);
-        using (var zPath = Drawing.RoundedRect(zRect, 31))
-        {
-            Color zFill = Drawing.Lerp(Color.FromArgb(106, 99, 168), Theme.Accent, Glow(zButton) * 0.8f);
-            using (var brush = new SolidBrush(zFill))
-                g.FillPath(brush, zPath);
-            using var zPen = new Pen(Outline, 4);
-            g.DrawPath(zPen, zPath);
-        }
-        DrawLabel(g, zLabel, 17, FontStyle.Bold,
-            Glow(zButton) > 0.4f ? Theme.AccentText : Color.FromArgb(226, 222, 244),
-            new RectangleF(zRect.X, zRect.Y - 10, zRect.Width, zRect.Height));
-
-        // Trigger body in front.
+        // Trigger body first.
         var rect = new RectangleF(-120, -50, 240, 100);
         Color fill = Drawing.Lerp(Color.FromArgb(203, 203, 209), Color.FromArgb(146, 146, 154), pull);
         using (var brush = new SolidBrush(fill))
@@ -338,6 +322,23 @@ public sealed class ControllerVisual : Control
             g.DrawArc(highlight, rect.X + 18, rect.Y + 10, rect.Width - 36, rect.Height - 20, 200, 140);
         using (var pen = new Pen(Outline, 4))
             g.DrawEllipse(pen, rect.X, rect.Y, rect.Width, rect.Height);
+
+        // ZL/Z in front of the trigger, shifted toward its outer (open) end
+        // where the shell edge is low — slim enough to leave the trigger
+        // visible around it; the shell (drawn later, on top) hides its lower
+        // edge so it reads as recessed into the shell.
+        float zSink = Glow(zButton) * 10;
+        var zRect = new RectangleF(outwardSign * 12 - 56, -62 + zSink, 112, 48);
+        using (var zPath = Drawing.RoundedRect(zRect, 24))
+        {
+            Color zFill = Drawing.Lerp(Color.FromArgb(106, 99, 168), Theme.Accent, Glow(zButton) * 0.8f);
+            using (var brush = new SolidBrush(zFill))
+                g.FillPath(brush, zPath);
+            using var zPen = new Pen(Outline, 4);
+            g.DrawPath(zPen, zPath);
+        }
+        DrawLabel(g, zLabel, 17, FontStyle.Bold,
+            Glow(zButton) > 0.4f ? Theme.AccentText : Color.FromArgb(226, 222, 244), zRect);
 
         g.RotateTransform(-rotationDeg);
         g.TranslateTransform(-pos.X, -pos.Y);
