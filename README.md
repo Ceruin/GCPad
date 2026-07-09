@@ -7,6 +7,10 @@ calibration, and shows up in Steam automatically as an Xbox 360 pad.
 Built because the existing tools forgot the Bluetooth pairing and calibration on
 every launch. GCPad's whole design goal is: **set it up once, never think about it again.**
 
+> A C# reimplementation inspired by, and porting the BLE protocol work from,
+> [RyanCopley/NSO-GameCube-Controller-Pairing-App](https://github.com/RyanCopley/NSO-GameCube-Controller-Pairing-App).
+> Full attribution in [Credits & license](#credits--license).
+
 ## Features
 
 - **One-time pairing** — hold SYNC, pick the controller in the wizard, done.
