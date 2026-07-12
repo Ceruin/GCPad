@@ -22,13 +22,18 @@ every launch. GCPad's whole design goal is: **set it up once, never think about 
 - **Up to 4 controllers**, each with its own player LED, nickname, and calibration.
 - **Tray app** — close to tray, optional start-with-Windows (launches minimized).
 
+## Download
+
+Grab the latest `GCPad-win-x64.zip` from the
+[**Releases**](https://github.com/Ceruin/GCPad/releases/latest) page, unzip, and run
+`GCPad.exe`. The runtime is bundled — no .NET install needed. (Windows SmartScreen may
+warn on the unsigned exe: **More info → Run anyway**.)
+
 ## Requirements
 
 - Windows 10 19041+ (Windows 11 gets lower-latency Bluetooth automatically)
-- [ViGEmBus driver](https://github.com/nefarius/ViGEmBus/releases) (`ViGEmBus_Setup_x64.msi`)
+- [ViGEmBus driver](https://github.com/nefarius/ViGEmBus/releases) (`ViGEmBus_Setup_x64.msi`) — install and reboot
 - Bluetooth adapter
-
-The published exe is self-contained — no .NET install needed.
 
 ## Build
 
