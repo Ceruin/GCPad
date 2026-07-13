@@ -29,6 +29,8 @@ public sealed class PairWizardForm : Form
     private readonly PillButton _clearIgnoredButton;
     private readonly CheckBox _showIgnoredCheck;
     private readonly Label _statusLabel;
+    private readonly Panel _pairingPanel;
+    private readonly Label _pairingTitle;
     private readonly System.Windows.Forms.Timer _refreshTimer;
 
     private WizardPhase _phase;
@@ -129,6 +131,40 @@ public sealed class PairWizardForm : Form
         };
         _deviceList.ContextMenuStrip = contextMenu;
 
+        // Pairing-in-progress screen (replaces the device list while connecting;
+        // disabling the ListView instead would repaint it system-white in dark mode).
+        _pairingPanel = new Panel { Dock = DockStyle.Fill, Visible = false };
+        var pairingLayout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 5,
+        };
+        pairingLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 38)); // top spacer
+        pairingLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));    // spinner
+        pairingLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));    // title
+        pairingLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));    // hint
+        pairingLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 62)); // bottom spacer
+        var spinner = new Spinner { Size = new Size(56, 56), Anchor = AnchorStyles.None, Margin = new Padding(0, 0, 0, 14) };
+        _pairingTitle = new Label
+        {
+            AutoSize = true,
+            Anchor = AnchorStyles.None,
+            Font = new Font("Segoe UI Semibold", 12.5f, FontStyle.Bold),
+            Margin = new Padding(0, 0, 0, 6),
+        };
+        var pairingHint = new Label
+        {
+            AutoSize = true,
+            Anchor = AnchorStyles.None,
+            Text = "Keep holding SYNC until the player LEDs stop sweeping…",
+        };
+        pairingLayout.Controls.Add(spinner, 0, 1);
+        pairingLayout.Controls.Add(_pairingTitle, 0, 2);
+        pairingLayout.Controls.Add(pairingHint, 0, 3);
+        _pairingPanel.Controls.Add(pairingLayout);
+
+        Controls.Add(_pairingPanel);
         Controls.Add(_deviceList);
         Controls.Add(_instructions);
         Controls.Add(buttonPanel);
@@ -265,9 +301,7 @@ public sealed class PairWizardForm : Form
             return;
 
         _refreshTimer.Stop();
-        _pairButton.Enabled = false;
-        _deviceList.Enabled = false;
-        _statusLabel.Text = $"Pairing with {device.Name}…";
+        SetPairingInProgress(true, device.Name);
 
         try
         {
@@ -285,15 +319,68 @@ public sealed class PairWizardForm : Form
         }
         else
         {
+            SetPairingInProgress(false, null);
             _statusLabel.Text = "Pairing failed — keep holding SYNC until the LEDs sweep, then try again.";
-            _deviceList.Enabled = true;
             _refreshTimer.Start();
         }
+    }
+
+    /// <summary>Swaps the device list for the spinner screen while connecting.</summary>
+    private void SetPairingInProgress(bool pairing, string? deviceName)
+    {
+        if (pairing)
+        {
+            string name = string.IsNullOrEmpty(deviceName) ? "controller" : deviceName!;
+            _pairingTitle.Text = $"Pairing with {name}…";
+            _statusLabel.Text = "";
+        }
+        _deviceList.Visible = !pairing;
+        _pairingPanel.Visible = pairing;
+        _pairButton.Enabled = !pairing && _deviceList.SelectedItems.Count > 0;
+        _rescanNoiseButton.Enabled = !pairing;
+        _clearIgnoredButton.Enabled = !pairing && _manager.IgnoredDeviceCount > 0;
+        _showIgnoredCheck.Enabled = !pairing;
     }
 
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
         _refreshTimer.Dispose();
         base.OnFormClosed(e);
+    }
+
+    /// <summary>Rotating accent-colored arc — the pairing progress indicator.</summary>
+    private sealed class Spinner : Control
+    {
+        private readonly System.Windows.Forms.Timer _timer;
+        private float _angle;
+
+        public Spinner()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
+                     ControlStyles.OptimizedDoubleBuffer, true);
+            _timer = new System.Windows.Forms.Timer { Interval = 16 };
+            _timer.Tick += (_, _) =>
+            {
+                _angle = (_angle + 5f) % 360f;
+                Invalidate();
+            };
+            _timer.Start();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            g.Clear(Parent?.BackColor ?? Theme.Background);
+            using var pen = new Pen(Theme.Accent, 5) { StartCap = System.Drawing.Drawing2D.LineCap.Round, EndCap = System.Drawing.Drawing2D.LineCap.Round };
+            g.DrawArc(pen, 5, 5, Width - 10, Height - 10, _angle, 270);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+                _timer.Dispose();
+            base.Dispose(disposing);
+        }
     }
 }
