@@ -47,8 +47,9 @@ public sealed class PairWizardForm : Form
         _instructions = new Label
         {
             Dock = DockStyle.Top,
-            Height = 96,
+            Height = 84,
             Padding = new Padding(12, 8, 12, 0),
+            UseMnemonic = false,
         };
 
         _deviceList = new ListView
@@ -84,7 +85,7 @@ public sealed class PairWizardForm : Form
         var cancelButton = new PillButton { Text = "Cancel", Width = 104, DialogResult = DialogResult.Cancel, IconGlyph = "" };
         _pairButton = new PillButton { Text = "Pair", Width = 106, Enabled = false, IsAccent = true, IconGlyph = "" };
         _pairButton.Click += async (_, _) => await PairSelectedAsync();
-        _ignoreAllButton = new PillButton { Text = "Ignore All & Continue", Width = 200, IsAccent = true, IconGlyph = "" };
+        _ignoreAllButton = new PillButton { Text = "Ignore All", Width = 140, IsAccent = true, IconGlyph = "" };
         _ignoreAllButton.Click += (_, _) => IgnoreAllAndContinue();
         _skipButton = new PillButton { Text = "Skip", Width = 86 };
         _skipButton.Click += (_, _) => SetPhase(WizardPhase.Search);
@@ -123,14 +124,12 @@ public sealed class PairWizardForm : Form
         bool baseline = phase == WizardPhase.Baseline;
 
         _instructions.Text = baseline
-            ? "Step 1 of 2 — filter out Bluetooth noise (optional)\n\n" +
-              "Leave the controller asleep. Everything advertising nearby will appear\n" +
-              "below; click \"Ignore All & Continue\" and future searches will hide them.\n" +
-              "Nintendo devices are never ignored."
+            ? "Step 1 of 2 — hide Bluetooth noise (optional)\n\n" +
+              "Leave the controller asleep, then click Ignore All.\n" +
+              "Future searches will hide everything listed below."
             : "Step 2 of 2 — find your controller\n\n" +
-              "1.  Hold the SYNC button on the controller's top edge (next to USB-C)\n" +
-              "     until the player LEDs start sweeping.\n" +
-              "2.  Select it below (Nintendo devices are bold, at the top) and click Pair.";
+              "Hold SYNC (next to USB-C) until the LEDs sweep,\n" +
+              "then select the controller and click Pair.";
 
         _ignoreAllButton.Visible = baseline;
         _skipButton.Visible = baseline;

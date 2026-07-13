@@ -103,7 +103,8 @@ public sealed class PillButton : Button
         if (string.IsNullOrEmpty(IconGlyph))
         {
             TextRenderer.DrawText(g, Text, Font, ClientRectangle, text,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
+                TextFormatFlags.NoPrefix);
         }
         else
         {
@@ -123,7 +124,8 @@ public sealed class PillButton : Button
             if (textSize.Width > 0)
                 TextRenderer.DrawText(g, Text, Font,
                     new Rectangle(x + iconSize.Width + gap, 0, textSize.Width, Height), text,
-                    TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter);
+                    TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter |
+                    TextFormatFlags.NoPrefix);
         }
     }
 
