@@ -26,6 +26,7 @@ public sealed class PairWizardForm : Form
     private readonly PillButton _ignoreAllButton;
     private readonly PillButton _skipButton;
     private readonly PillButton _rescanNoiseButton;
+    private readonly PillButton _clearIgnoredButton;
     private readonly CheckBox _showIgnoredCheck;
     private readonly Label _statusLabel;
     private readonly System.Windows.Forms.Timer _refreshTimer;
@@ -91,6 +92,12 @@ public sealed class PairWizardForm : Form
         _skipButton.Click += (_, _) => SetPhase(WizardPhase.Search);
         _rescanNoiseButton = new PillButton { Text = "Re-filter noise", Width = 150, IconGlyph = "" };
         _rescanNoiseButton.Click += (_, _) => SetPhase(WizardPhase.Baseline);
+        _clearIgnoredButton = new PillButton { Text = "Clear Ignored", Width = 140, IconGlyph = "" };
+        _clearIgnoredButton.Click += (_, _) =>
+        {
+            _manager.ClearIgnoredDevices();
+            RefreshDevices();
+        };
         _showIgnoredCheck = new CheckBox { AutoSize = true, Padding = new Padding(0, 8, 12, 0) };
         _showIgnoredCheck.CheckedChanged += (_, _) => RefreshDevices();
 
@@ -99,7 +106,28 @@ public sealed class PairWizardForm : Form
         buttonPanel.Controls.Add(_ignoreAllButton);
         buttonPanel.Controls.Add(_skipButton);
         buttonPanel.Controls.Add(_rescanNoiseButton);
+        buttonPanel.Controls.Add(_clearIgnoredButton);
         buttonPanel.Controls.Add(_showIgnoredCheck);
+
+        // Right-click any device to ignore / unignore it individually.
+        var contextMenu = new ContextMenuStrip();
+        contextMenu.Opening += (_, e) =>
+        {
+            contextMenu.Items.Clear();
+            if (_deviceList.SelectedItems.Count == 0)
+            {
+                e.Cancel = true;
+                return;
+            }
+            ulong address = (ulong)_deviceList.SelectedItems[0].Tag!;
+            if (_manager.IsIgnored(address))
+                contextMenu.Items.Add("Unignore this device", null,
+                    (_, _) => { _manager.UnignoreDevice(address); RefreshDevices(); });
+            else
+                contextMenu.Items.Add("Ignore this device", null,
+                    (_, _) => { _manager.IgnoreDevices(new[] { address }); RefreshDevices(); });
+        };
+        _deviceList.ContextMenuStrip = contextMenu;
 
         Controls.Add(_deviceList);
         Controls.Add(_instructions);
@@ -135,6 +163,7 @@ public sealed class PairWizardForm : Form
         _skipButton.Visible = baseline;
         _pairButton.Visible = !baseline;
         _rescanNoiseButton.Visible = !baseline;
+        _clearIgnoredButton.Visible = !baseline;
         _showIgnoredCheck.Visible = !baseline;
 
         RefreshDevices();
@@ -191,6 +220,7 @@ public sealed class PairWizardForm : Form
         _deviceList.EndUpdate();
 
         _showIgnoredCheck.Text = $"Show ignored ({_manager.IgnoredDeviceCount})";
+        _clearIgnoredButton.Enabled = _manager.IgnoredDeviceCount > 0;
         _statusLabel.Text = _phase == WizardPhase.Baseline
             ? devices.Count == 0
                 ? "Listening for nearby devices…"

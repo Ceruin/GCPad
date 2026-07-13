@@ -93,6 +93,13 @@ public sealed class ControllerManager : IDisposable
         Changed?.Invoke();
     }
 
+    public void UnignoreDevice(ulong address)
+    {
+        _store.Config.IgnoredBleAddresses.Remove(ControllerProfile.FormatAddress(address));
+        _store.Save();
+        Changed?.Invoke();
+    }
+
     public void ClearIgnoredDevices()
     {
         _store.Config.IgnoredBleAddresses.Clear();
