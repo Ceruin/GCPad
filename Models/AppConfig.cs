@@ -6,6 +6,13 @@ public sealed class AppConfig
     /// <summary>Known controllers keyed by Bluetooth address ("AA:BB:CC:DD:EE:FF").</summary>
     public Dictionary<string, ControllerProfile> Controllers { get; set; } = new();
 
+    /// <summary>
+    /// BLE addresses hidden from the pairing wizard — the neighborhood's earbuds,
+    /// TVs, and beacons, captured by the wizard's baseline scan so the controller
+    /// is easy to spot when it actually matters.
+    /// </summary>
+    public HashSet<string> IgnoredBleAddresses { get; set; } = new();
+
     public bool MinimizeToTray { get; set; } = true;
 
     public bool RunAtStartup { get; set; }

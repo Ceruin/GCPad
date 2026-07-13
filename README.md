@@ -13,8 +13,16 @@ every launch. GCPad's whole design goal is: **set it up once, never think about 
 
 ## Features
 
-- **One-time pairing** — hold SYNC, pick the controller in the wizard, done.
-  From then on, waking the controller reconnects it automatically.
+- **Remembers the Bluetooth connection.** Pair once — hold SYNC, pick the controller
+  in the wizard, done. GCPad saves the controller's Bluetooth address and from then on
+  a background scanner reconnects it automatically the moment you wake it. You never
+  hold SYNC or re-pair again; just pick up the controller and play.
+- **Bluetooth noise filter** — before your first pairing, the wizard offers a baseline
+  scan: it lists every Bluetooth device already advertising around you (earbuds, TVs,
+  beacons…) and ignores them all with one click. The ignore list is saved, so when you
+  then put the controller in SYNC mode it's practically the only thing on the list.
+  Nintendo devices are never auto-ignored, and you can re-filter or show ignored
+  devices anytime from the wizard.
 - **Persistent calibration** — stick sweep + 5-step trigger wizard (base / bump / full),
   saved per controller in `%APPDATA%\GCPad\config.json` and reapplied on every connect.
 - **Renameable controllers** — nicknames stored per controller, shown everywhere.

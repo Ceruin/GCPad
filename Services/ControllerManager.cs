@@ -77,9 +77,35 @@ public sealed class ControllerManager : IDisposable
             _ = match.ConnectAsync(device.AddressType);
     }
 
+    // ── Pairing-wizard ignore list ───────────────────────────────────
+
+    public int IgnoredDeviceCount => _store.Config.IgnoredBleAddresses.Count;
+
+    public bool IsIgnored(ulong address)
+        => _store.Config.IgnoredBleAddresses.Contains(ControllerProfile.FormatAddress(address));
+
+    /// <summary>Adds devices to the wizard's ignore list (baseline scan result).</summary>
+    public void IgnoreDevices(IEnumerable<ulong> addresses)
+    {
+        foreach (ulong address in addresses)
+            _store.Config.IgnoredBleAddresses.Add(ControllerProfile.FormatAddress(address));
+        _store.Save();
+        Changed?.Invoke();
+    }
+
+    public void ClearIgnoredDevices()
+    {
+        _store.Config.IgnoredBleAddresses.Clear();
+        _store.Save();
+        Changed?.Invoke();
+    }
+
     /// <summary>Pairs a controller selected in the wizard and remembers it permanently.</summary>
     public async Task<ControllerSession?> PairNewAsync(DiscoveredDevice device)
     {
+        // A controller must never stay on the ignore list.
+        _store.Config.IgnoredBleAddresses.Remove(ControllerProfile.FormatAddress(device.Address));
+
         var profile = _store.GetOrCreateProfile(device.Address, device.Name);
 
         ControllerSession? session;
