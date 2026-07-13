@@ -20,18 +20,19 @@ public sealed class StickCalibrationForm : Form
 
         Text = $"Calibrate Sticks — {session.Profile.Nickname}";
         StartPosition = FormStartPosition.CenterParent;
-        ClientSize = new Size(560, 400);
+        ClientSize = new Size(640, 500);
         MinimizeBox = false;
         MaximizeBox = false;
 
         var instructions = new Label
         {
-            Text = "Slowly rotate BOTH sticks around their full outer edge 3–4 times,\n" +
-                   "riding the octagonal gate, then let them snap back to center.\n" +
-                   "Click Save when done — this calibration is remembered for this controller.",
+            Text = "Slowly rotate BOTH sticks around their full outer edge 3–4 times.\n" +
+                   "The purple shape shows your coverage — sweep until it fills the dashed octagon,\n" +
+                   "then let the sticks snap back to center and click Save.",
             Dock = DockStyle.Top,
             Height = 66,
             Padding = new Padding(10, 8, 10, 0),
+            UseMnemonic = false,
         };
 
         _preview = new PreviewPanel { Dock = DockStyle.Fill };
@@ -65,8 +66,7 @@ public sealed class StickCalibrationForm : Form
         _session.StartStickCalibration();
 
         _refreshTimer = new System.Windows.Forms.Timer { Interval = 33 };
-        _refreshTimer.Tick += (_, _) =>
-            _preview.UpdateState(_session.LastState, _session.Profile.Calibration, raw: true);
+        _refreshTimer.Tick += (_, _) => _preview.RefreshFrom(_session);
         _refreshTimer.Start();
     }
 

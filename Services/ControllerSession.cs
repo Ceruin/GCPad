@@ -27,6 +27,14 @@ public sealed class ControllerSession : IDisposable
     private bool _capturingSticks;
     private double _minLx, _maxLx, _minLy, _maxLy, _minRx, _maxRx, _minRy, _maxRy;
 
+    // Farthest raw point reached per direction sector during capture — the
+    // calibration dialog draws these so the user sees their sweep coverage.
+    public const int CaptureSectors = 16;
+    private readonly PointF[] _reachLeft = new PointF[CaptureSectors];
+    private readonly float[] _reachLeftDist = new float[CaptureSectors];
+    private readonly PointF[] _reachRight = new PointF[CaptureSectors];
+    private readonly float[] _reachRightDist = new float[CaptureSectors];
+
     // Trigger wizard peak tracking
     private int _peakLeft, _peakRight;
 
@@ -119,6 +127,12 @@ public sealed class ControllerSession : IDisposable
             _minLy = Math.Min(_minLy, state.LeftY); _maxLy = Math.Max(_maxLy, state.LeftY);
             _minRx = Math.Min(_minRx, state.RightX); _maxRx = Math.Max(_maxRx, state.RightX);
             _minRy = Math.Min(_minRy, state.RightY); _maxRy = Math.Max(_maxRy, state.RightY);
+
+            var cal = Profile.Calibration;
+            TrackReach(_reachLeft, _reachLeftDist, state.LeftX, state.LeftY,
+                cal.StickLeftCenterX, cal.StickLeftCenterY);
+            TrackReach(_reachRight, _reachRightDist, state.RightX, state.RightY,
+                cal.StickRightCenterX, cal.StickRightCenterY);
         }
 
         if (TriggerWizardStep > 0)
@@ -136,9 +150,32 @@ public sealed class ControllerSession : IDisposable
     {
         _minLx = _minLy = _minRx = _minRy = double.MaxValue;
         _maxLx = _maxLy = _maxRx = _maxRy = double.MinValue;
+        Array.Clear(_reachLeftDist);
+        Array.Clear(_reachRightDist);
         _capturingSticks = true;
         Changed?.Invoke();
     }
+
+    private static void TrackReach(PointF[] points, float[] distances,
+        ushort rawX, ushort rawY, double centerX, double centerY)
+    {
+        double dx = rawX - centerX, dy = rawY - centerY;
+        float dist = (float)Math.Sqrt(dx * dx + dy * dy);
+        if (dist < 1)
+            return;
+        int sector = (int)((Math.Atan2(dy, dx) + Math.PI) / (2 * Math.PI) * CaptureSectors) % CaptureSectors;
+        if (dist > distances[sector])
+        {
+            distances[sector] = dist;
+            points[sector] = new PointF(rawX, rawY);
+        }
+    }
+
+    /// <summary>Reached extremes (raw stick coords) per direction sector; distance 0 = unvisited.</summary>
+    public (PointF[] Points, float[] Distances) SnapshotReach(bool leftStick)
+        => leftStick
+            ? ((PointF[])_reachLeft.Clone(), (float[])_reachLeftDist.Clone())
+            : ((PointF[])_reachRight.Clone(), (float[])_reachRightDist.Clone());
 
     /// <summary>Computes center/range from the captured sweep and persists it.</summary>
     public void FinishStickCalibration()
