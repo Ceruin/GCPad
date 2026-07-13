@@ -82,6 +82,15 @@ public sealed class ControllerSession : IDisposable
             SetStatus(SessionStatus.Connected, "Connected — active as Xbox 360 pad");
             return true;
         }
+        catch (Exception e)
+        {
+            // Never let a connect attempt take the app down — auto-reconnect
+            // fires these from background threads too.
+            Ble.Disconnect();
+            Feeder.Disconnect();
+            SetStatus(SessionStatus.Disconnected, $"Connection failed — {e.Message}");
+            return false;
+        }
         finally
         {
             _connectGate.Release();

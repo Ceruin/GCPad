@@ -239,7 +239,14 @@ public sealed class PairWizardForm : Form
         _deviceList.Enabled = false;
         _statusLabel.Text = $"Pairing with {device.Name}…";
 
-        PairedSession = await _manager.PairNewAsync(device);
+        try
+        {
+            PairedSession = await _manager.PairNewAsync(device);
+        }
+        catch (Exception)
+        {
+            PairedSession = null;
+        }
 
         if (PairedSession != null)
         {
@@ -248,7 +255,7 @@ public sealed class PairWizardForm : Form
         }
         else
         {
-            _statusLabel.Text = "Pairing failed — make sure the LEDs are still sweeping, then try again.";
+            _statusLabel.Text = "Pairing failed — keep holding SYNC until the LEDs sweep, then try again.";
             _deviceList.Enabled = true;
             _refreshTimer.Start();
         }

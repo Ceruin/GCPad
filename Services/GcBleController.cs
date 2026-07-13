@@ -42,6 +42,25 @@ public sealed class GcBleController : IDisposable
     public async Task<bool> ConnectAsync(ulong address, BluetoothAddressType addressType,
         int slotIndex, Action<string> onStatus)
     {
+        // The controller can vanish at any await (e.g. the user releases SYNC
+        // mid-pairing) — WinRT then faults the pending operation with
+        // TaskCanceledException or a COMException. Treat all of it as a
+        // failed connection attempt, never let it escape.
+        try
+        {
+            return await ConnectCoreAsync(address, addressType, slotIndex, onStatus);
+        }
+        catch (Exception e)
+        {
+            onStatus($"Connection lost — {(e is OperationCanceledException ? "the controller stopped responding (did it leave pairing mode?)" : e.Message)}");
+            Cleanup();
+            return false;
+        }
+    }
+
+    private async Task<bool> ConnectCoreAsync(ulong address, BluetoothAddressType addressType,
+        int slotIndex, Action<string> onStatus)
+    {
         Address = address;
         _disconnectRaised = false;
 
