@@ -98,7 +98,6 @@ internal static class Program
 
         using Form form = which switch
         {
-            "mapping" => new ButtonMappingForm(),
             "blazor" => new BlazorMainForm(manager, store, startMinimized: false),
             _ => throw new ArgumentException($"Unknown form '{which}'"),
         };

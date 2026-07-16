@@ -103,12 +103,6 @@ public sealed class BlazorMainForm : Form, IDialogHost
         dialog.ShowDialog(this);
     }
 
-    public void ShowButtonMapping()
-    {
-        using var dialog = new ButtonMappingForm();
-        dialog.ShowDialog(this);
-    }
-
     public string? PromptRename(string currentName)
     {
         using var dialog = new Form

@@ -15,7 +15,6 @@ public interface IDialogHost
 
     void ShowStickCalibration(ControllerSession session);
     void ShowTriggerCalibration(ControllerSession session);
-    void ShowButtonMapping();
 
     /// <summary>Prompts for a new nickname. Returns null if cancelled or left blank.</summary>
     string? PromptRename(string currentName);
