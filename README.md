@@ -42,6 +42,9 @@ warn on the unsigned exe: **More info → Run anyway**.)
 - Windows 10 19041+ (Windows 11 gets lower-latency Bluetooth automatically)
 - [ViGEmBus driver](https://github.com/nefarius/ViGEmBus/releases) (`ViGEmBus_Setup_x64.msi`) — install and reboot
 - Bluetooth adapter
+- [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) — powers the UI (Blazor
+  Hybrid). Already installed on virtually every Windows 10/11 machine since Edge ships it; Windows
+  will prompt for the small Evergreen installer on the rare PC that's missing it.
 
 ## Build
 

@@ -1,0 +1,55 @@
+@namespace GCPad.Blazor.Components
+
+<div class="card" style="max-width:520px;">
+    <div class="card-header">@(Kind == CalKind.Sticks ? "Stick Calibration" : "Trigger Calibration")</div>
+
+    @if (Kind == CalKind.Sticks)
+    {
+        <p style="color:var(--text-muted); font-size:13px; line-height:1.6; margin-top:0;">
+            Sweeps both sticks to their full range so the deadzone and edges line up with this
+            specific controller. Takes about 15 seconds and only needs doing once.
+        </p>
+        <div class="field-row"><span class="label">Left stick center</span>
+            <span class="target">@Fmt(Session!.Profile.Calibration.StickLeftCenterX), @Fmt(Session.Profile.Calibration.StickLeftCenterY)</span></div>
+        <div class="field-row"><span class="label">Right stick center</span>
+            <span class="target">@Fmt(Session!.Profile.Calibration.StickRightCenterX), @Fmt(Session.Profile.Calibration.StickRightCenterY)</span></div>
+    }
+    else
+    {
+        <p style="color:var(--text-muted); font-size:13px; line-height:1.6; margin-top:0;">
+            A five-step wizard that captures each trigger's resting point, spring bump, and full
+            press, so the analog range matches the physical trigger travel.
+        </p>
+        <div class="field-row"><span class="label">Left base / bump / max</span>
+            <span class="target">@Fmt(Session!.Profile.Calibration.TriggerLeftBase) / @Fmt(Session.Profile.Calibration.TriggerLeftBump) / @Fmt(Session.Profile.Calibration.TriggerLeftMax)</span></div>
+        <div class="field-row"><span class="label">Right base / bump / max</span>
+            <span class="target">@Fmt(Session!.Profile.Calibration.TriggerRightBase) / @Fmt(Session.Profile.Calibration.TriggerRightBump) / @Fmt(Session.Profile.Calibration.TriggerRightMax)</span></div>
+    }
+
+    <button class="btn btn-accent" style="margin-top:14px;" disabled="@(Session!.Status != SessionStatus.Connected)" @onclick="Launch">
+        <span class="glyph">&#xE7FC;</span> @(Kind == CalKind.Sticks ? "Calibrate Sticks" : "Calibrate Triggers")
+    </button>
+    @if (Session!.Status != SessionStatus.Connected)
+    {
+        <div class="controller-hint" style="text-align:left; padding-left:2px;">Connect the controller first.</div>
+    }
+</div>
+
+@code {
+    public enum CalKind { Sticks, Triggers }
+
+    [Parameter, EditorRequired] public ControllerSession? Session { get; set; }
+    [Parameter, EditorRequired] public CalKind Kind { get; set; }
+
+    [Inject] private IDialogHost DialogHost { get; set; } = default!;
+
+    private static string Fmt(double v) => v.ToString("0");
+
+    private void Launch()
+    {
+        if (Kind == CalKind.Sticks)
+            DialogHost.ShowStickCalibration(Session!);
+        else
+            DialogHost.ShowTriggerCalibration(Session!);
+    }
+}

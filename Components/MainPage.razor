@@ -1,0 +1,68 @@
+@namespace GCPad.Blazor.Components
+@implements IDisposable
+@inject ControllerManager Manager
+@inject ConfigStore Store
+
+<div class="shell">
+    <nav class="sidebar">
+        <div class="sidebar-brand">
+            <img src="icon.png" alt="GCPad" />
+            <div>
+                <div class="name">GCPAD</div>
+                <div class="sub">NSO Companion</div>
+            </div>
+        </div>
+
+        <button class="nav-item @(ActivePage == Page.Controllers ? "active" : "")" @onclick="() => ActivePage = Page.Controllers">
+            <span class="glyph">&#xE7FC;</span> Controllers
+        </button>
+        <button class="nav-item @(ActivePage == Page.ButtonMapping ? "active" : "")" @onclick="OpenButtonMapping">
+            <span class="glyph">&#xE765;</span> Button Mapping
+        </button>
+        <button class="nav-item @(ActivePage == Page.Settings ? "active" : "")" @onclick="() => ActivePage = Page.Settings">
+            <span class="glyph">&#xE713;</span> Settings
+        </button>
+
+        <div class="sidebar-footer">
+            <div class="field-row">
+                <span class="label">Close to tray</span>
+                <ToggleSwitch Value="Store.Config.MinimizeToTray" ValueChanged="OnCloseToTrayChanged" />
+            </div>
+        </div>
+    </nav>
+
+    <div class="main">
+        @if (ActivePage == Page.Controllers)
+        {
+            <ControllersPage />
+        }
+        else if (ActivePage == Page.Settings)
+        {
+            <SettingsPage />
+        }
+    </div>
+</div>
+
+@code {
+    private enum Page { Controllers, ButtonMapping, Settings }
+    private Page ActivePage { get; set; } = Page.Controllers;
+
+    [Inject] private IDialogHost DialogHost { get; set; } = default!;
+
+    protected override void OnInitialized()
+    {
+        Manager.Changed += OnManagerChanged;
+    }
+
+    private void OnManagerChanged() => InvokeAsync(StateHasChanged);
+
+    private void OpenButtonMapping() => DialogHost.ShowButtonMapping();
+
+    private void OnCloseToTrayChanged(bool value)
+    {
+        Store.Config.MinimizeToTray = value;
+        Store.Save();
+    }
+
+    public void Dispose() => Manager.Changed -= OnManagerChanged;
+}

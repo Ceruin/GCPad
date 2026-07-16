@@ -1,0 +1,165 @@
+@namespace GCPad.Blazor.Components
+@implements IDisposable
+@inject ControllerManager Manager
+
+<div class="page-header">
+    <h1 class="page-title">Controllers</h1>
+    <button class="btn btn-accent" @onclick="PairNew">
+        <span class="glyph">&#xE710;</span> Pair New Controller
+    </button>
+</div>
+
+<div style="display:flex; flex:1; min-height:0;">
+    <div class="controller-list">
+        <div class="card-header">Paired Controllers</div>
+        @if (Manager.Sessions.Count == 0)
+        {
+            <div class="empty-hint">
+                No controllers yet.<br /><br />
+                Hold SYNC on the controller and click "Pair New Controller".
+            </div>
+        }
+        else
+        {
+            @foreach (var item in Manager.Sessions)
+            {
+                <button class="controller-item @(item.Profile.Address == _selectedAddress ? "selected" : "")"
+                        @onclick="() => Select(item.Profile.Address)">
+                    <span class="badge">P@(item.SlotIndex + 1)</span>
+                    <span class="info">
+                        <div class="name">@item.Profile.Nickname</div>
+                        <div class="status">
+                            <span class="dot @StatusClass(item)"></span>
+                            @item.Status
+                        </div>
+                    </span>
+                </button>
+            }
+        }
+    </div>
+
+    @if (Selected is { } session)
+    {
+        <div class="detail">
+            <div class="detail-header">
+                <div class="detail-icon">&#xE7FC;</div>
+                <div>
+                    <div class="detail-title-row">
+                        <span class="detail-title">@session.Profile.Nickname</span>
+                        <button class="icon-btn" title="Rename" @onclick="Rename">&#xE70F;</button>
+                    </div>
+                    <div class="detail-sub">
+                        <span class="dot @StatusClass(session)"></span>
+                        @session.StatusText &nbsp;·&nbsp; @session.Profile.Address
+                    </div>
+                </div>
+                <div class="detail-actions">
+                    @if (session.Status == SessionStatus.Disconnected)
+                    {
+                        <button class="btn btn-accent" @onclick="Connect">
+                            <span class="glyph">&#xE702;</span> Connect
+                        </button>
+                    }
+                </div>
+            </div>
+
+            <div class="tabs">
+                <button class="tab @(_tab == Tab.Overview ? "active" : "")" @onclick="() => _tab = Tab.Overview">Overview</button>
+                <button class="tab @(_tab == Tab.Sticks ? "active" : "")" @onclick="() => _tab = Tab.Sticks">Sticks</button>
+                <button class="tab @(_tab == Tab.Triggers ? "active" : "")" @onclick="() => _tab = Tab.Triggers">Triggers</button>
+            </div>
+
+            @if (_tab == Tab.Overview)
+            {
+                <OverviewTab Session="session" OnRename="Rename" OnForget="Forget" />
+            }
+            else if (_tab == Tab.Sticks)
+            {
+                <CalibrationTab Session="session" Kind="CalibrationTab.CalKind.Sticks" />
+            }
+            else
+            {
+                <CalibrationTab Session="session" Kind="CalibrationTab.CalKind.Triggers" />
+            }
+        </div>
+    }
+    else
+    {
+        <div class="detail">
+            <div class="empty-hint" style="padding-top:40px;">
+                Pair a controller to get started — it only has to be done once.
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private enum Tab { Overview, Sticks, Triggers }
+    private Tab _tab = Tab.Overview;
+    private string? _selectedAddress;
+
+    [Inject] private IDialogHost DialogHost { get; set; } = default!;
+
+    private ControllerSession? Selected
+    {
+        get
+        {
+            var found = Manager.Sessions.FirstOrDefault(s => s.Profile.Address == _selectedAddress);
+            if (found is null && Manager.Sessions.Count > 0)
+            {
+                _selectedAddress = Manager.Sessions[0].Profile.Address;
+                found = Manager.Sessions[0];
+            }
+            return found;
+        }
+    }
+
+    protected override void OnInitialized() => Manager.Changed += OnManagerChanged;
+
+    private void OnManagerChanged() => InvokeAsync(StateHasChanged);
+
+    private static string StatusClass(ControllerSession s) => s.Status switch
+    {
+        SessionStatus.Connected => "connected",
+        SessionStatus.Connecting => "connecting",
+        _ => "",
+    };
+
+    private void Select(string address)
+    {
+        _selectedAddress = address;
+        _tab = Tab.Overview;
+    }
+
+    private async Task PairNew()
+    {
+        var paired = await DialogHost.ShowPairWizardAsync();
+        if (paired != null)
+            _selectedAddress = paired.Profile.Address;
+    }
+
+    private void Connect()
+    {
+        if (Selected is { } s)
+            _ = s.ConnectAsync(Windows.Devices.Bluetooth.BluetoothAddressType.Public);
+    }
+
+    private void Rename()
+    {
+        if (Selected is not { } s)
+            return;
+        string? name = DialogHost.PromptRename(s.Profile.Nickname);
+        if (!string.IsNullOrWhiteSpace(name))
+            Manager.Rename(s, name);
+    }
+
+    private void Forget()
+    {
+        if (Selected is not { } s)
+            return;
+        if (DialogHost.ConfirmForget(s.Profile.Nickname))
+            Manager.Forget(s);
+    }
+
+    public void Dispose() => Manager.Changed -= OnManagerChanged;
+}

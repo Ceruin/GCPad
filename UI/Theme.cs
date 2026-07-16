@@ -86,7 +86,7 @@ public static class Theme
     {
         switch (control)
         {
-            case Controls.PillButton or ControllerVisual or Controls.ControllerCard:
+            case Controls.PillButton or ControllerVisual:
                 break; // self-theming custom-drawn controls
 
             case Button button:

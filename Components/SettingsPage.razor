@@ -1,0 +1,38 @@
+@namespace GCPad.Blazor.Components
+@inject ConfigStore Store
+
+<div class="page-header">
+    <h1 class="page-title">Settings</h1>
+</div>
+
+<div class="settings-list">
+    <div class="card">
+        <div class="field-row">
+            <span class="label"><span class="glyph">&#xE7E8;</span> Start with Windows</span>
+            <ToggleSwitch Value="_startupEnabled" ValueChanged="OnStartupChanged" />
+        </div>
+        <div class="field-row">
+            <span class="label"><span class="glyph">&#xE740;</span> Close to tray</span>
+            <ToggleSwitch Value="Store.Config.MinimizeToTray" ValueChanged="OnCloseToTrayChanged" />
+        </div>
+    </div>
+</div>
+
+@code {
+    [Inject] private IDialogHost DialogHost { get; set; } = default!;
+    private bool _startupEnabled;
+
+    protected override void OnInitialized() => _startupEnabled = DialogHost.IsStartupEnabled();
+
+    private void OnStartupChanged(bool value)
+    {
+        _startupEnabled = value;
+        DialogHost.SetStartupEnabled(value);
+    }
+
+    private void OnCloseToTrayChanged(bool value)
+    {
+        Store.Config.MinimizeToTray = value;
+        Store.Save();
+    }
+}

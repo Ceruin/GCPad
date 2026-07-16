@@ -100,6 +100,25 @@ public sealed class ControllerVisual : Control
     /// <summary>Points the visual at a session (or null to show nothing).</summary>
     public void Bind(ControllerSession? session) => _session = session;
 
+    /// <summary>
+    /// When false, skips the GL/L-bar/LEDs/R-bar/GR strip — used when a host
+    /// page (the Blazor Overview tab) draws its own live HTML version instead.
+    /// </summary>
+    [System.ComponentModel.Browsable(false)]
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool ShowTopStrip { get; set; } = true;
+
+    /// <summary>Renders the current frame to PNG bytes — used to stream this
+    /// control's output into an <c>&lt;img&gt;</c> element on a Blazor page.</summary>
+    public byte[] CaptureFramePng()
+    {
+        using var bmp = new Bitmap(Math.Max(1, Width), Math.Max(1, Height));
+        DrawToBitmap(bmp, new Rectangle(Point.Empty, Size));
+        using var ms = new MemoryStream();
+        bmp.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
+        return ms.ToArray();
+    }
+
     private void Tick()
     {
         if (!Visible)
@@ -252,10 +271,14 @@ public sealed class ControllerVisual : Control
         DrawStickCap(g, StickCenter, StickCapRadius, StickTravel, _lx, _ly, CapGray, grooves: true, label: null);
         DrawStickCap(g, CCenter, CCapRadius, CTravel, _rx, _ry, CCap, grooves: false, label: "C");
 
-        // Top strip in un-shifted design space.
-        g.ResetTransform();
-        ApplyDesignTransform(g);
-        DrawTopRow(g);
+        // Top strip in un-shifted design space — skippable when the host page
+        // draws its own live HTML trigger-bar row (the Blazor Overview tab).
+        if (ShowTopStrip)
+        {
+            g.ResetTransform();
+            ApplyDesignTransform(g);
+            DrawTopRow(g);
+        }
 
         g.ResetTransform();
 

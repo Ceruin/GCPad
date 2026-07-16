@@ -1,0 +1,68 @@
+@namespace GCPad.Blazor.Components
+@implements IDisposable
+
+<div class="controller-canvas">
+    @if (_imageSrc != null)
+    {
+        <img src="@_imageSrc" alt="Controller" width="460" />
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public ControllerSession? Session { get; set; }
+
+    // A headless ControllerVisual does the actual drawing (same animated,
+    // glow-tracking, dimming logic used everywhere else in the app) — this
+    // component just samples its frames and streams them into an <img>.
+    // 15fps is plenty smooth for a status preview and keeps base64 re-encoding cheap.
+    // Rendered a bit larger than the displayed <img> width so it stays crisp
+    // when the WebView2 surface is at a HiDPI scale factor.
+    private readonly UI.ControllerVisual _renderer = new()
+    {
+        Size = new Size(600, 494),
+        ShowTopStrip = false,
+    };
+    // A WinForms Timer, not System.Threading.Timer — its Tick fires on the
+    // UI thread, which GDI+ drawing (CaptureFramePng) requires; a thread-pool
+    // timer would corrupt/crash the renderer.
+    private System.Windows.Forms.Timer? _timer;
+    private string? _imageSrc;
+    private ControllerSession? _boundSession;
+
+    protected override void OnParametersSet()
+    {
+        if (!ReferenceEquals(_boundSession, Session))
+        {
+            _boundSession = Session;
+            _renderer.Bind(Session);
+        }
+    }
+
+    protected override void OnInitialized()
+    {
+        _renderer.CreateControl();
+        _timer = new System.Windows.Forms.Timer { Interval = 66 };
+        _timer.Tick += (_, _) => CaptureFrame();
+        _timer.Start();
+    }
+
+    private void CaptureFrame()
+    {
+        try
+        {
+            byte[] png = _renderer.CaptureFramePng();
+            _imageSrc = "data:image/png;base64," + Convert.ToBase64String(png);
+            InvokeAsync(StateHasChanged);
+        }
+        catch (ObjectDisposedException)
+        {
+            // Component torn down mid-tick — nothing to render.
+        }
+    }
+
+    public void Dispose()
+    {
+        _timer?.Dispose();
+        _renderer.Dispose();
+    }
+}

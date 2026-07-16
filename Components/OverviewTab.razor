@@ -1,0 +1,99 @@
+@namespace GCPad.Blazor.Components
+@implements IDisposable
+@inject ControllerManager Manager
+
+<div class="overview-grid">
+    <div class="card">
+        <div class="card-header">Connection</div>
+        <div class="field-row">
+            <span class="label"><span class="glyph">&#xE895;</span> Reconnect automatically</span>
+            <ToggleSwitch Value="Session!.Profile.AutoReconnect" ValueChanged="OnAutoReconnectChanged" />
+        </div>
+        <div class="field-row">
+            <span class="label"><span class="glyph">&#xE81E;</span> Stick deadzone</span>
+            <div class="stepper">
+                <button @onclick="() => AdjustDeadzone(-0.01)">−</button>
+                <input value="@_deadzoneText" readonly />
+                <button @onclick="() => AdjustDeadzone(0.01)">+</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">Actions</div>
+        <div class="action-list">
+            <button class="btn" @onclick="() => OnRename.InvokeAsync()">
+                <span class="glyph">&#xE70F;</span> Rename
+            </button>
+            <button class="btn btn-danger-outline" @onclick="() => OnForget.InvokeAsync()">
+                <span class="glyph">&#xE74D;</span> Forget controller
+            </button>
+        </div>
+    </div>
+</div>
+
+<div class="controller-stage">
+    <div class="trigger-strip">
+        <span class="trigger-chip">ZL</span>
+        <div class="trigger-bar">
+            <div class="fill" style="width:@(LeftPercent)%"></div>
+            <span class="label">L</span>
+        </div>
+        <div class="led-row">
+            @for (int i = 0; i < 4; i++)
+            {
+                <span class="led @(i == Session!.SlotIndex && Session.Status == SessionStatus.Connected ? "on" : "")"></span>
+            }
+        </div>
+        <div class="trigger-bar">
+            <div class="fill right" style="width:@(RightPercent)%"></div>
+            <span class="label">R</span>
+        </div>
+        <span class="trigger-chip">Z</span>
+    </div>
+
+    <ControllerImage Session="Session" />
+
+    @if (Session!.Status != SessionStatus.Connected)
+    {
+        <div class="controller-hint">
+            @(Session.Status == SessionStatus.Connecting ? "Connecting…" : "Press any button on the controller to wake it")
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public ControllerSession? Session { get; set; }
+    [Parameter] public EventCallback OnRename { get; set; }
+    [Parameter] public EventCallback OnForget { get; set; }
+
+    private System.Windows.Forms.Timer? _timer;
+    private string _deadzoneText = "0.00";
+
+    protected override void OnParametersSet()
+        => _deadzoneText = Session!.Profile.Calibration.StickDeadzone.ToString("0.00");
+
+    protected override void OnInitialized()
+    {
+        _timer = new System.Windows.Forms.Timer { Interval = 66 };
+        _timer.Tick += (_, _) => InvokeAsync(StateHasChanged);
+        _timer.Start();
+    }
+
+    private int LeftPercent => Session is null ? 0
+        : Session.Profile.Calibration.CalibrateTrigger(Session.LastState.LeftTrigger, isLeft: true) * 100 / 255;
+
+    private int RightPercent => Session is null ? 0
+        : Session.Profile.Calibration.CalibrateTrigger(Session.LastState.RightTrigger, isLeft: false) * 100 / 255;
+
+    private void OnAutoReconnectChanged(bool value) => Manager.SetAutoReconnect(Session!, value);
+
+    private void AdjustDeadzone(double delta)
+    {
+        double next = Math.Clamp(Session!.Profile.Calibration.StickDeadzone + delta, 0, 0.5);
+        Manager.SetDeadzone(Session, next);
+        _deadzoneText = next.ToString("0.00");
+    }
+
+    public void Dispose() => _timer?.Dispose();
+}

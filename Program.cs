@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using GCPad.Services;
 using GCPad.UI;
 
@@ -5,6 +6,13 @@ namespace GCPad;
 
 internal static class Program
 {
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool PrintWindow(IntPtr hwnd, IntPtr hdcBlt, uint flags);
+
+    // PW_RENDERFULLCONTENT — captures GPU-composited child content (WebView2's
+    // DirectComposition surface) that classic WM_PRINT/DrawToBitmap can't see.
+    private const uint PW_RENDERFULLCONTENT = 0x00000002;
     [STAThread]
     private static void Main(string[] args)
     {
@@ -67,7 +75,7 @@ internal static class Program
         manager.Start();
 
         bool startMinimized = args.Contains("--minimized", StringComparer.OrdinalIgnoreCase);
-        Application.Run(new MainForm(manager, store, startMinimized));
+        Application.Run(new BlazorMainForm(manager, store, startMinimized));
     }
 
     private static void RenderPreview(string path)
@@ -86,22 +94,41 @@ internal static class Program
         var store = new ConfigStore();
         store.Load();
         using var manager = new ControllerManager(store);
+        manager.Start();
 
         using Form form = which switch
         {
             "mapping" => new ButtonMappingForm(),
-            "main" => new MainForm(manager, store, startMinimized: false),
+            "blazor" => new BlazorMainForm(manager, store, startMinimized: false),
             _ => throw new ArgumentException($"Unknown form '{which}'"),
         };
         // DrawToBitmap alone skips layout for AutoSize/FlowLayoutPanel content —
         // showing off-screen forces a real layout+paint pass before capture.
+        // WebView2 (BlazorWebView) spins up its CoreWebView2 environment
+        // asynchronously, so this pumps messages for a few seconds rather
+        // than the couple of DoEvents() calls a plain WinForms dialog needs.
         form.StartPosition = FormStartPosition.Manual;
         form.Location = new Point(-4000, -4000);
         form.Show();
-        Application.DoEvents();
-        Application.DoEvents();
+        var deadline = DateTime.UtcNow.AddSeconds(6);
+        while (DateTime.UtcNow < deadline)
+        {
+            Application.DoEvents();
+            Thread.Sleep(100);
+        }
         using var bmp = new Bitmap(form.Width, form.Height);
-        form.DrawToBitmap(bmp, new Rectangle(Point.Empty, form.Size));
+        using (var g = Graphics.FromImage(bmp))
+        {
+            var hdc = g.GetHdc();
+            try
+            {
+                PrintWindow(form.Handle, hdc, PW_RENDERFULLCONTENT);
+            }
+            finally
+            {
+                g.ReleaseHdc(hdc);
+            }
+        }
         bmp.Save(path, System.Drawing.Imaging.ImageFormat.Png);
         form.Close();
     }
