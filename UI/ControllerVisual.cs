@@ -286,8 +286,8 @@ public sealed class ControllerVisual : Control
         // L/R trigger humps peeking above the shell's shoulders (sinking as the
         // analog triggers are pulled), with the ZL/Z buttons riding on top of
         // them like the real hardware's Z.
-        DrawTriggerHump(g, new PointF(408, 146), rotationDeg: -17, _lt, GcButtons.L, "ZL", GcButtons.ZL, outwardSign: -1);
-        DrawTriggerHump(g, new PointF(1002, 146), rotationDeg: 17, _rt, GcButtons.R, "Z", GcButtons.Z, outwardSign: 1);
+        DrawTriggerHump(g, new PointF(408, 130), rotationDeg: -17, _lt, GcButtons.L, "ZL", GcButtons.ZL);
+        DrawTriggerHump(g, new PointF(1002, 130), rotationDeg: 17, _rt, GcButtons.R, "Z", GcButtons.Z);
 
         // Dark gate wells behind the stick and C-stick octagon holes.
         FillCircle(g, GateColor, StickCenter, 150);
@@ -317,11 +317,8 @@ public sealed class ControllerVisual : Control
         {
             var (button, glyph) = chipGlyphs[i];
             var chipRect = new RectangleF(ChipCenters[i].X - 50, ChipCenters[i].Y - 50, 100, 100);
-            using (var chipPath = new GraphicsPath())
-            {
-                chipPath.AddRectangle(chipRect);
-                FillGlossy(g, chipPath, chipRect, Drawing.Lerp(BarColor, Theme.Accent, Glow(button) * 0.9f));
-            }
+            using (var chipBrush = new SolidBrush(Drawing.Lerp(BarColor, Theme.Accent, Glow(button) * 0.9f)))
+                g.FillRectangle(chipBrush, chipRect);
 
             // Hardware-style markings: ● (capture), house (home), C (chat).
             Color mark = Glow(button) > 0.4f ? Theme.AccentText : Color.FromArgb(196, 192, 232);
@@ -344,45 +341,44 @@ public sealed class ControllerVisual : Control
 
     /// <summary>
     /// Gray shoulder trigger visible above the shell edge (sinks with analog
-    /// pull), with the purple ZL/Z button perched on its inner end.
+    /// pull), with the purple ZL/Z button sitting squarely on top of it — both
+    /// flat-colored and boldly outlined so they read clearly at a glance
+    /// rather than blending into the shell.
     /// </summary>
     private void DrawTriggerHump(Graphics g, PointF center, float rotationDeg, float pull,
-        GcButtons digital, string zLabel, GcButtons zButton, float outwardSign)
+        GcButtons digital, string zLabel, GcButtons zButton)
     {
-        float sink = pull * 18 + Glow(digital) * 8;
+        float sink = pull * 16 + Glow(digital) * 8;
         var pos = new PointF(center.X, center.Y + sink);
 
         g.TranslateTransform(pos.X, pos.Y);
         g.RotateTransform(rotationDeg);
 
-        // Trigger body first.
-        var rect = new RectangleF(-120, -50, 240, 100);
-        Color fill = Drawing.Lerp(Color.FromArgb(203, 203, 209), Color.FromArgb(146, 146, 154), pull);
-        using (var humpPath = new GraphicsPath())
-        {
-            humpPath.AddEllipse(rect);
-            FillGlossy(g, humpPath, rect, fill);
-        }
-        using (var highlight = new Pen(Color.FromArgb(120, Color.White), 5))
-            g.DrawArc(highlight, rect.X + 18, rect.Y + 10, rect.Width - 36, rect.Height - 20, 200, 140);
+        // Trigger body — flat gray, no gradient, so it stays crisp and
+        // unmistakably separate from the purple shell around it.
+        var rect = new RectangleF(-130, -54, 260, 108);
+        Color fill = Drawing.Lerp(Color.FromArgb(210, 210, 216), Color.FromArgb(150, 150, 158), pull);
+        using (var brush = new SolidBrush(fill))
+            g.FillEllipse(brush, rect);
+        using (var highlight = new Pen(Color.FromArgb(130, Color.White), 5))
+            g.DrawArc(highlight, rect.X + 20, rect.Y + 10, rect.Width - 40, rect.Height - 22, 200, 140);
         using (var pen = new Pen(Outline, 4))
-            g.DrawEllipse(pen, rect.X, rect.Y, rect.Width, rect.Height);
+            g.DrawEllipse(pen, rect);
 
-        // ZL/Z in front of the trigger, shifted toward its outer (open) end
-        // where the shell edge is low — slim enough to leave the trigger
-        // visible around it; the shell (drawn later, on top) hides its lower
-        // edge so it reads as recessed into the shell.
-        float zSink = Glow(zButton) * 10;
-        var zRect = new RectangleF(outwardSign * 12 - 56, -62 + zSink, 112, 48);
-        Color zFill = Drawing.Lerp(Color.FromArgb(106, 99, 168), Theme.Accent, Glow(zButton) * 0.8f);
-        using (var zPath = Drawing.RoundedRect(zRect, 24))
+        // ZL/Z sits centered on the hump's upper half — squarely on top of
+        // the trigger, not floating above it — flat purple, bold outline.
+        float zSink = Glow(zButton) * 8;
+        var zRect = new RectangleF(-72, -46 + zSink, 144, 60);
+        Color zFill = Drawing.Lerp(Color.FromArgb(112, 105, 176), Theme.Accent, Glow(zButton) * 0.85f);
+        using (var zPath = Drawing.RoundedRect(zRect, 26))
         {
-            FillGlossy(g, zPath, zRect, zFill);
+            using (var brush = new SolidBrush(zFill))
+                g.FillPath(brush, zPath);
             using var zPen = new Pen(Outline, 4);
             g.DrawPath(zPen, zPath);
         }
-        DrawLabel(g, zLabel, 17, FontStyle.Bold,
-            Glow(zButton) > 0.4f ? Theme.AccentText : Color.FromArgb(226, 222, 244), zRect);
+        DrawLabel(g, zLabel, 19, FontStyle.Bold,
+            Glow(zButton) > 0.4f ? Theme.AccentText : Color.FromArgb(232, 229, 250), zRect);
 
         g.RotateTransform(-rotationDeg);
         g.TranslateTransform(-pos.X, -pos.Y);
@@ -418,13 +414,12 @@ public sealed class ControllerVisual : Control
         var center = DpadCenter;
         const float armWidth = 74, halfSpan = 110;
 
-        // Cross fill (oversized; the cross-shaped hole shapes it).
-        var crossBounds = new RectangleF(center.X - halfSpan, center.Y - halfSpan, halfSpan * 2, halfSpan * 2);
-        using (var crossPath = new GraphicsPath())
+        // Cross fill (oversized; the cross-shaped hole shapes it). Flat color —
+        // gloss on a small plus-shape just reads as noise, not polish.
+        using (var crossBrush = new SolidBrush(DpadCross))
         {
-            crossPath.AddRectangle(new RectangleF(center.X - armWidth / 2, center.Y - halfSpan, armWidth, halfSpan * 2));
-            crossPath.AddRectangle(new RectangleF(center.X - halfSpan, center.Y - armWidth / 2, halfSpan * 2, armWidth));
-            FillGlossy(g, crossPath, crossBounds, DpadCross);
+            g.FillRectangle(crossBrush, center.X - armWidth / 2, center.Y - halfSpan, armWidth, halfSpan * 2);
+            g.FillRectangle(crossBrush, center.X - halfSpan, center.Y - armWidth / 2, halfSpan * 2, armWidth);
         }
 
         var arms = new (GcButtons Button, float Dx, float Dy)[]
@@ -507,7 +502,8 @@ public sealed class ControllerVisual : Control
     private void DrawTriggerBar(Graphics g, RectangleF bounds, string label, float fill, bool mirrored)
     {
         using var track = Drawing.RoundedRect(bounds, bounds.Height / 2);
-        FillGlossy(g, track, bounds, BarColor);
+        using (var trackBrush = new SolidBrush(BarColor))
+            g.FillPath(trackBrush, track);
 
         if (fill > 0.01f)
         {
@@ -537,7 +533,8 @@ public sealed class ControllerVisual : Control
     private void DrawShoulderChip(Graphics g, RectangleF bounds, string label, GcButtons button)
     {
         using var path = Drawing.RoundedRect(bounds, 16);
-        FillGlossy(g, path, bounds, Drawing.Lerp(BarColor, Theme.Accent, Glow(button)));
+        using (var brush = new SolidBrush(Drawing.Lerp(BarColor, Theme.Accent, Glow(button))))
+            g.FillPath(brush, path);
         using (var pen = new Pen(Outline, 3))
             g.DrawPath(pen, path);
         DrawLabel(g, label, 17, FontStyle.Bold,
