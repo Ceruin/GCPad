@@ -19,6 +19,17 @@ internal static class Program
             return;
         }
 
+        // Hidden dev flag: render a standalone dialog to a PNG and exit —
+        // for checking layout without a live controller/scan session.
+        if (args.Length >= 2 && args[0] == "--render-form")
+        {
+            ApplicationConfiguration.Initialize();
+            Application.SetColorMode(SystemColorMode.System);
+            Theme.Initialize();
+            RenderForm(args[1], args.Length > 2 ? args[2] : "form.png");
+            return;
+        }
+
         using var singleInstance = new Mutex(true, "GCPad-single-instance", out bool isFirst);
         if (!isFirst)
         {
@@ -68,6 +79,31 @@ internal static class Program
         using var bmp = new Bitmap(visual.Width, visual.Height);
         visual.DrawToBitmap(bmp, new Rectangle(Point.Empty, visual.Size));
         bmp.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+    }
+
+    private static void RenderForm(string which, string path)
+    {
+        var store = new ConfigStore();
+        store.Load();
+        using var manager = new ControllerManager(store);
+
+        using Form form = which switch
+        {
+            "mapping" => new ButtonMappingForm(),
+            "main" => new MainForm(manager, store, startMinimized: false),
+            _ => throw new ArgumentException($"Unknown form '{which}'"),
+        };
+        // DrawToBitmap alone skips layout for AutoSize/FlowLayoutPanel content —
+        // showing off-screen forces a real layout+paint pass before capture.
+        form.StartPosition = FormStartPosition.Manual;
+        form.Location = new Point(-4000, -4000);
+        form.Show();
+        Application.DoEvents();
+        Application.DoEvents();
+        using var bmp = new Bitmap(form.Width, form.Height);
+        form.DrawToBitmap(bmp, new Rectangle(Point.Empty, form.Size));
+        bmp.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+        form.Close();
     }
 
     private static bool ViGEmBusPresent(out string? error)

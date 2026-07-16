@@ -149,6 +149,43 @@ public sealed class ControllerVisual : Control
 
     private float Glow(GcButtons button) => _pressGlow.GetValueOrDefault(button);
 
+    /// <summary>
+    /// Glossy radial fill: lighter highlight toward the upper-left (a fixed
+    /// light source), darker toward the lower-right — the "3D plastic pop"
+    /// on every code-drawn button, matching the reference art's shading.
+    /// </summary>
+    private static void FillGlossy(Graphics g, GraphicsPath shape, RectangleF bounds, Color baseColor)
+    {
+        var rect = bounds;
+        rect.Inflate(bounds.Width * 0.15f, bounds.Height * 0.15f);
+        Color light = Drawing.Lerp(baseColor, Color.White, 0.42f);
+        Color dark = Drawing.Lerp(baseColor, Color.Black, 0.22f);
+        using var brush = new LinearGradientBrush(rect, light, dark, 55f);
+        g.FillPath(brush, shape);
+    }
+
+    /// <summary>Soft round highlight blob near the upper-left — the "glossy plastic" specular hit.</summary>
+    private static void AddSpecularHighlight(Graphics g, float cx, float cy, float rx, float ry)
+    {
+        using var path = new GraphicsPath();
+        path.AddEllipse(cx - rx, cy - ry, rx * 2, ry * 2);
+        using var brush = new PathGradientBrush(path)
+        {
+            CenterColor = Color.FromArgb(115, Color.White),
+            SurroundColors = new[] { Color.FromArgb(0, Color.White) },
+        };
+        g.FillPath(brush, path);
+    }
+
+    private static void FillGlossyEllipse(Graphics g, Color baseColor, float cx, float cy, float r)
+    {
+        using var path = new GraphicsPath();
+        path.AddEllipse(cx - r, cy - r, r * 2, r * 2);
+        FillGlossy(g, path, new RectangleF(cx - r, cy - r, r * 2, r * 2), baseColor);
+        if (r > 24)
+            AddSpecularHighlight(g, cx - r * 0.32f, cy - r * 0.38f, r * 0.42f, r * 0.30f);
+    }
+
     private static void DrawLabel(Graphics g, string text, float emSize, FontStyle style,
         Color color, RectangleF rect)
     {
@@ -257,16 +294,17 @@ public sealed class ControllerVisual : Control
         FillCircle(g, COctagon, CCenter, 112);
 
         // Face buttons — oversized circles; the holes give them their outline.
-        FillCircle(g, Lit(AColor, GcButtons.A), ACenter, 95);
+        // Glossy radial fill gives the same 3D "plastic pop" as the reference art.
+        FillGlossyEllipse(g, Lit(AColor, GcButtons.A), ACenter.X, ACenter.Y, 95);
         DrawLabel(g, "A", 52, FontStyle.Bold, ALetter, CenteredRect(ACenter, 170));
-        FillCircle(g, Lit(BColor, GcButtons.B), BCenter, 55);
+        FillGlossyEllipse(g, Lit(BColor, GcButtons.B), BCenter.X, BCenter.Y, 55);
         DrawLabel(g, "B", 30, FontStyle.Bold, Color.White, CenteredRect(BCenter, 100));
-        FillCircle(g, Lit(StartColor, GcButtons.Start), StartCenter, 45);
+        FillGlossyEllipse(g, Lit(StartColor, GcButtons.Start), StartCenter.X, StartCenter.Y, 45);
 
         // X / Y kidney fills (generous rotated pills behind their holes).
-        FillRotatedPill(g, Lit(XyColor, GcButtons.X), XCenter, 100, 165, 15);
+        FillGlossyRotatedPill(g, Lit(XyColor, GcButtons.X), XCenter, 100, 165, 15);
         DrawLabel(g, "X", 30, FontStyle.Bold, XyLetter, CenteredRect(XCenter, 90));
-        FillRotatedPill(g, Lit(XyColor, GcButtons.Y), YCenter, 165, 100, -13);
+        FillGlossyRotatedPill(g, Lit(XyColor, GcButtons.Y), YCenter, 165, 100, -13);
         DrawLabel(g, "Y", 30, FontStyle.Bold, XyLetter, CenteredRect(YCenter, 90));
 
         // Capture / Home / Chat chips behind the three top holes,
@@ -278,8 +316,12 @@ public sealed class ControllerVisual : Control
         for (int i = 0; i < 3; i++)
         {
             var (button, glyph) = chipGlyphs[i];
-            using var brush = new SolidBrush(Drawing.Lerp(BarColor, Theme.Accent, Glow(button) * 0.9f));
-            g.FillRectangle(brush, ChipCenters[i].X - 50, ChipCenters[i].Y - 50, 100, 100);
+            var chipRect = new RectangleF(ChipCenters[i].X - 50, ChipCenters[i].Y - 50, 100, 100);
+            using (var chipPath = new GraphicsPath())
+            {
+                chipPath.AddRectangle(chipRect);
+                FillGlossy(g, chipPath, chipRect, Drawing.Lerp(BarColor, Theme.Accent, Glow(button) * 0.9f));
+            }
 
             // Hardware-style markings: ● (capture), house (home), C (chat).
             Color mark = Glow(button) > 0.4f ? Theme.AccentText : Color.FromArgb(196, 192, 232);
@@ -316,8 +358,11 @@ public sealed class ControllerVisual : Control
         // Trigger body first.
         var rect = new RectangleF(-120, -50, 240, 100);
         Color fill = Drawing.Lerp(Color.FromArgb(203, 203, 209), Color.FromArgb(146, 146, 154), pull);
-        using (var brush = new SolidBrush(fill))
-            g.FillEllipse(brush, rect.X, rect.Y, rect.Width, rect.Height);
+        using (var humpPath = new GraphicsPath())
+        {
+            humpPath.AddEllipse(rect);
+            FillGlossy(g, humpPath, rect, fill);
+        }
         using (var highlight = new Pen(Color.FromArgb(120, Color.White), 5))
             g.DrawArc(highlight, rect.X + 18, rect.Y + 10, rect.Width - 36, rect.Height - 20, 200, 140);
         using (var pen = new Pen(Outline, 4))
@@ -329,11 +374,10 @@ public sealed class ControllerVisual : Control
         // edge so it reads as recessed into the shell.
         float zSink = Glow(zButton) * 10;
         var zRect = new RectangleF(outwardSign * 12 - 56, -62 + zSink, 112, 48);
+        Color zFill = Drawing.Lerp(Color.FromArgb(106, 99, 168), Theme.Accent, Glow(zButton) * 0.8f);
         using (var zPath = Drawing.RoundedRect(zRect, 24))
         {
-            Color zFill = Drawing.Lerp(Color.FromArgb(106, 99, 168), Theme.Accent, Glow(zButton) * 0.8f);
-            using (var brush = new SolidBrush(zFill))
-                g.FillPath(brush, zPath);
+            FillGlossy(g, zPath, zRect, zFill);
             using var zPen = new Pen(Outline, 4);
             g.DrawPath(zPen, zPath);
         }
@@ -356,15 +400,15 @@ public sealed class ControllerVisual : Control
         g.FillEllipse(brush, center.X - radius, center.Y - radius, radius * 2, radius * 2);
     }
 
-    private static void FillRotatedPill(Graphics g, Color color, PointF center,
+    private static void FillGlossyRotatedPill(Graphics g, Color color, PointF center,
         float width, float height, float rotationDeg)
     {
         g.TranslateTransform(center.X, center.Y);
         g.RotateTransform(rotationDeg);
-        using (var path = Drawing.RoundedRect(
-            new RectangleF(-width / 2, -height / 2, width, height), Math.Min(width, height) / 2))
-        using (var brush = new SolidBrush(color))
-            g.FillPath(brush, path);
+        var rect = new RectangleF(-width / 2, -height / 2, width, height);
+        using (var path = Drawing.RoundedRect(rect, Math.Min(width, height) / 2))
+            FillGlossy(g, path, rect, color);
+        AddSpecularHighlight(g, -width * 0.18f, -height * 0.28f, width * 0.28f, height * 0.22f);
         g.RotateTransform(-rotationDeg);
         g.TranslateTransform(-center.X, -center.Y);
     }
@@ -375,10 +419,12 @@ public sealed class ControllerVisual : Control
         const float armWidth = 74, halfSpan = 110;
 
         // Cross fill (oversized; the cross-shaped hole shapes it).
-        using (var brush = new SolidBrush(DpadCross))
+        var crossBounds = new RectangleF(center.X - halfSpan, center.Y - halfSpan, halfSpan * 2, halfSpan * 2);
+        using (var crossPath = new GraphicsPath())
         {
-            g.FillRectangle(brush, center.X - armWidth / 2, center.Y - halfSpan, armWidth, halfSpan * 2);
-            g.FillRectangle(brush, center.X - halfSpan, center.Y - armWidth / 2, halfSpan * 2, armWidth);
+            crossPath.AddRectangle(new RectangleF(center.X - armWidth / 2, center.Y - halfSpan, armWidth, halfSpan * 2));
+            crossPath.AddRectangle(new RectangleF(center.X - halfSpan, center.Y - armWidth / 2, halfSpan * 2, armWidth));
+            FillGlossy(g, crossPath, crossBounds, DpadCross);
         }
 
         var arms = new (GcButtons Button, float Dx, float Dy)[]
@@ -425,8 +471,7 @@ public sealed class ControllerVisual : Control
         using (var shadow = new SolidBrush(Color.FromArgb(90, Outline)))
             g.FillEllipse(shadow, cap.X - capRadius - 6, cap.Y - capRadius + 2,
                 (capRadius + 6) * 2, (capRadius + 4) * 2);
-        using (var brush = new SolidBrush(capColor))
-            g.FillEllipse(brush, cap.X - capRadius, cap.Y - capRadius, capRadius * 2, capRadius * 2);
+        FillGlossyEllipse(g, capColor, cap.X, cap.Y, capRadius);
         using (var edge = new Pen(Outline, 4))
             g.DrawEllipse(edge, cap.X - capRadius, cap.Y - capRadius, capRadius * 2, capRadius * 2);
 
@@ -462,8 +507,7 @@ public sealed class ControllerVisual : Control
     private void DrawTriggerBar(Graphics g, RectangleF bounds, string label, float fill, bool mirrored)
     {
         using var track = Drawing.RoundedRect(bounds, bounds.Height / 2);
-        using (var trackBrush = new SolidBrush(BarColor))
-            g.FillPath(trackBrush, track);
+        FillGlossy(g, track, bounds, BarColor);
 
         if (fill > 0.01f)
         {
@@ -493,8 +537,7 @@ public sealed class ControllerVisual : Control
     private void DrawShoulderChip(Graphics g, RectangleF bounds, string label, GcButtons button)
     {
         using var path = Drawing.RoundedRect(bounds, 16);
-        using (var brush = new SolidBrush(Drawing.Lerp(BarColor, Theme.Accent, Glow(button))))
-            g.FillPath(brush, path);
+        FillGlossy(g, path, bounds, Drawing.Lerp(BarColor, Theme.Accent, Glow(button)));
         using (var pen = new Pen(Outline, 3))
             g.DrawPath(pen, path);
         DrawLabel(g, label, 17, FontStyle.Bold,

@@ -62,12 +62,12 @@ public sealed class TriggerCalibrationForm : Form
         {
             Dock = DockStyle.Bottom,
             FlowDirection = FlowDirection.RightToLeft,
-            Height = 42,
-            Padding = new Padding(6),
+            Height = 60,
+            Padding = new Padding(16, 13, 16, 13),
         };
         _continueButton = new Controls.PillButton { Text = "Continue", Width = 126, IsAccent = true, IconGlyph = "" };
         _continueButton.Click += (_, _) => Advance();
-        var cancelButton = new Controls.PillButton { Text = "Cancel", Width = 108, DialogResult = DialogResult.Cancel, IconGlyph = "" };
+        var cancelButton = new Controls.PillButton { Text = "Cancel", Width = 108, Margin = new Padding(10, 0, 0, 0), DialogResult = DialogResult.Cancel, IconGlyph = "" };
         buttonPanel.Controls.Add(_continueButton);
         buttonPanel.Controls.Add(cancelButton);
 

@@ -41,8 +41,8 @@ public sealed class StickCalibrationForm : Form
         {
             Dock = DockStyle.Bottom,
             FlowDirection = FlowDirection.RightToLeft,
-            Height = 42,
-            Padding = new Padding(6),
+            Height = 60,
+            Padding = new Padding(16, 13, 16, 13),
         };
         var saveButton = new Controls.PillButton { Text = "Save Calibration", Width = 168, IsAccent = true, IconGlyph = "" };
         saveButton.Click += (_, _) =>
@@ -52,7 +52,7 @@ public sealed class StickCalibrationForm : Form
             DialogResult = DialogResult.OK;
             Close();
         };
-        var cancelButton = new Controls.PillButton { Text = "Cancel", Width = 108, DialogResult = DialogResult.Cancel, IconGlyph = "" };
+        var cancelButton = new Controls.PillButton { Text = "Cancel", Width = 108, Margin = new Padding(10, 0, 0, 0), DialogResult = DialogResult.Cancel, IconGlyph = "" };
         buttonPanel.Controls.Add(saveButton);
         buttonPanel.Controls.Add(cancelButton);
 

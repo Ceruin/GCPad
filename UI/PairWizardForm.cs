@@ -82,10 +82,10 @@ public sealed class PairWizardForm : Form
         {
             Dock = DockStyle.Bottom,
             FlowDirection = FlowDirection.RightToLeft,
-            Height = 46,
-            Padding = new Padding(8),
+            Height = 60,
+            Padding = new Padding(16, 13, 16, 13),
         };
-        var cancelButton = new PillButton { Text = "Cancel", Width = 104, DialogResult = DialogResult.Cancel, IconGlyph = "" };
+        var cancelButton = new PillButton { Text = "Cancel", Width = 104, Margin = new Padding(10, 0, 0, 0), DialogResult = DialogResult.Cancel, IconGlyph = "" };
         _pairButton = new PillButton { Text = "Pair", Width = 106, Enabled = false, IsAccent = true, IconGlyph = "" };
         _pairButton.Click += async (_, _) => await PairSelectedAsync();
         _ignoreAllButton = new PillButton { Text = "Ignore All", Width = 140, IsAccent = true, IconGlyph = "" };

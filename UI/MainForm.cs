@@ -49,16 +49,22 @@ public sealed class MainForm : Form
         var topBar = new FlowLayoutPanel
         {
             Dock = DockStyle.Top,
-            Height = 52,
-            Padding = new Padding(14, 9, 8, 0),
+            Height = 66,
+            Padding = new Padding(20, 14, 12, 12),
         };
         var pairButton = new PillButton { Text = "Pair New Controller", Width = 200, IsAccent = true, IconGlyph = "" };
         pairButton.Click += (_, _) => ShowPairWizard();
+        var mappingButton = new PillButton { Text = "Button Mapping", Width = 168, Margin = new Padding(10, 0, 0, 0), IconGlyph = "" };
+        mappingButton.Click += (_, _) =>
+        {
+            using var dialog = new ButtonMappingForm();
+            dialog.ShowDialog(this);
+        };
         var startupCheck = new CheckBox
         {
             Text = "Start with Windows",
             AutoSize = true,
-            Padding = new Padding(20, 7, 0, 0),
+            Padding = new Padding(24, 9, 0, 0),
             Checked = IsStartupEnabled(),
         };
         startupCheck.CheckedChanged += (_, _) => SetStartupEnabled(startupCheck.Checked);
@@ -66,7 +72,7 @@ public sealed class MainForm : Form
         {
             Text = "Close to tray",
             AutoSize = true,
-            Padding = new Padding(16, 7, 0, 0),
+            Padding = new Padding(18, 9, 0, 0),
             Checked = _store.Config.MinimizeToTray,
         };
         trayCheck.CheckedChanged += (_, _) =>
@@ -75,6 +81,7 @@ public sealed class MainForm : Form
             _store.Save();
         };
         topBar.Controls.Add(pairButton);
+        topBar.Controls.Add(mappingButton);
         topBar.Controls.Add(startupCheck);
         topBar.Controls.Add(trayCheck);
 
@@ -82,15 +89,15 @@ public sealed class MainForm : Form
         var leftPanel = new Panel
         {
             Dock = DockStyle.Left,
-            Width = 286,
-            Padding = new Padding(16, 6, 8, 12),
+            Width = 294,
+            Padding = new Padding(20, 12, 10, 16),
         };
         var listHeader = new Label
         {
             Text = "CONTROLLERS",
             Dock = DockStyle.Top,
-            Height = 26,
-            Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
+            Height = 30,
+            Font = new Font("Segoe UI Semibold", 9f, FontStyle.Bold),
         };
         _cardsPanel = new FlowLayoutPanel
         {
@@ -109,17 +116,20 @@ public sealed class MainForm : Form
         leftPanel.Controls.Add(listHeader);
 
         // ── Detail (right) ───────────────────────────────────────────
-        var detail = new Panel { Dock = DockStyle.Fill, Padding = new Padding(16, 2, 16, 8) };
+        var detail = new Panel { Dock = DockStyle.Fill, Padding = new Padding(20, 12, 20, 16) };
 
         _detailTitle = new Label
         {
             Dock = DockStyle.Top,
-            Height = 34,
+            Height = 36,
             Font = new Font("Segoe UI Semibold", 14.5f, FontStyle.Bold),
         };
-        _detailStatus = new Label { Dock = DockStyle.Top, Height = 22 };
+        _detailStatus = new Label { Dock = DockStyle.Top, Height = 26 };
+        var titleSpacer = new Panel { Dock = DockStyle.Top, Height = 14 };
 
-        var actionRow = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 44, Padding = new Padding(0, 6, 0, 0) };
+        var actionsCard = new SectionCard { Header = "Actions", Dock = DockStyle.Top, Height = 152 };
+
+        var actionRow = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 48, Padding = new Padding(0, 7, 0, 7) };
         _connectButton = MakeActionButton(actionRow, "Connect", "", 112, (_, _) => ConnectSelected());
         _renameButton = MakeActionButton(actionRow, "Rename", "", 108, (_, _) => RenameSelected());
         _calibrateSticksButton = MakeActionButton(actionRow, "Sticks", "", 100,
@@ -128,8 +138,8 @@ public sealed class MainForm : Form
             (_, _) => RunDialogOnSelected(s => new TriggerCalibrationForm(s)));
         _forgetButton = MakeActionButton(actionRow, "Forget", "", 104, (_, _) => ForgetSelected());
 
-        var optionsRow = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 34, Padding = new Padding(0, 6, 0, 0) };
-        _autoReconnectCheck = new CheckBox { Text = "Reconnect automatically", AutoSize = true, Padding = new Padding(0, 3, 12, 0) };
+        var optionsRow = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 40, Padding = new Padding(0, 8, 0, 0) };
+        _autoReconnectCheck = new CheckBox { Text = "Reconnect automatically", AutoSize = true, Padding = new Padding(0, 3, 16, 0) };
         _autoReconnectCheck.CheckedChanged += (_, _) =>
         {
             if (!_suppressDetailEvents && SelectedSession() is { } session)
@@ -153,11 +163,16 @@ public sealed class MainForm : Form
         optionsRow.Controls.Add(deadzoneLabel);
         optionsRow.Controls.Add(_deadzoneInput);
 
+        actionsCard.Controls.Add(optionsRow);
+        actionsCard.Controls.Add(actionRow);
+
+        var visualSpacer = new Panel { Dock = DockStyle.Top, Height = 16 };
         _visual = new ControllerVisual { Dock = DockStyle.Fill };
 
         detail.Controls.Add(_visual);
-        detail.Controls.Add(optionsRow);
-        detail.Controls.Add(actionRow);
+        detail.Controls.Add(visualSpacer);
+        detail.Controls.Add(actionsCard);
+        detail.Controls.Add(titleSpacer);
         detail.Controls.Add(_detailStatus);
         detail.Controls.Add(_detailTitle);
 
