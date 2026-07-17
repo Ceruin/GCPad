@@ -1,7 +1,6 @@
 @namespace GCPad.Blazor.Components
 @implements IDisposable
 @inject ControllerManager Manager
-@inject ConfigStore Store
 
 <div class="shell">
     <nav class="sidebar">
@@ -19,24 +18,20 @@
         <button class="nav-item @(ActivePage == Page.Settings ? "active" : "")" @onclick="() => ActivePage = Page.Settings">
             <span class="glyph">&#xE713;</span> Settings
         </button>
-
-        <div class="sidebar-footer">
-            <div class="field-row">
-                <span class="label">Close to tray</span>
-                <ToggleSwitch Value="Store.Config.MinimizeToTray" ValueChanged="OnCloseToTrayChanged" />
-            </div>
-        </div>
     </nav>
 
     <div class="main">
-        @if (ActivePage == Page.Controllers)
-        {
-            <ControllersPage />
-        }
-        else if (ActivePage == Page.Settings)
-        {
-            <SettingsPage />
-        }
+        <div class="main-watermark"><img src="icon.png" alt="" /></div>
+        <div class="main-content">
+            @if (ActivePage == Page.Controllers)
+            {
+                <ControllersPage />
+            }
+            else if (ActivePage == Page.Settings)
+            {
+                <SettingsPage />
+            }
+        </div>
     </div>
 </div>
 
@@ -50,12 +45,6 @@
     }
 
     private void OnManagerChanged() => InvokeAsync(StateHasChanged);
-
-    private void OnCloseToTrayChanged(bool value)
-    {
-        Store.Config.MinimizeToTray = value;
-        Store.Save();
-    }
 
     public void Dispose() => Manager.Changed -= OnManagerChanged;
 }
