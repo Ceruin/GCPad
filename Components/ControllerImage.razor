@@ -4,7 +4,7 @@
 <div class="controller-canvas">
     @if (_imageSrc != null)
     {
-        <img src="@_imageSrc" alt="Controller" width="460" />
+        <img src="@_imageSrc" alt="Controller" width="330" />
     }
 </div>
 
@@ -19,7 +19,7 @@
     // when the WebView2 surface is at a HiDPI scale factor.
     private readonly UI.ControllerVisual _renderer = new()
     {
-        Size = new Size(600, 494),
+        Size = new Size(430, 354),
         ShowTopStrip = false,
     };
     // A WinForms Timer, not System.Threading.Timer — its Tick fires on the
