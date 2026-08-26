@@ -2,70 +2,79 @@
 @implements IDisposable
 @inject ControllerManager Manager
 
-<div class="overview-grid">
-    <div class="card">
-        <div class="card-header">Connection</div>
-        <div class="field-row">
-            <span class="label"><span class="glyph">&#xE895;</span> Reconnect automatically</span>
-            <ToggleSwitch Value="Session!.Profile.AutoReconnect" ValueChanged="OnAutoReconnectChanged" />
+<div class="overview-layout">
+    <div class="card live-card">
+        <div class="card-header-row">
+            <span class="card-header">Live Input</span>
+            <span class="hz">@Session!.ReportRate Hz</span>
         </div>
-        <div class="field-row">
-            <span class="label"><span class="glyph">&#xE81E;</span> Stick deadzone</span>
-            <div class="stepper">
-                <button @onclick="() => AdjustDeadzone(-0.01)">−</button>
-                <input value="@_deadzoneText" readonly />
-                <button @onclick="() => AdjustDeadzone(0.01)">+</button>
-            </div>
-        </div>
-    </div>
 
-    <div class="card">
-        <div class="card-header">Actions</div>
-        <div class="action-list">
-            <button class="btn" @onclick="() => OnRename.InvokeAsync()">
-                <span class="glyph">&#xE70F;</span> Rename
-            </button>
-            <button class="btn btn-danger-outline" @onclick="() => OnForget.InvokeAsync()">
-                <span class="glyph">&#xE74D;</span> Forget controller
-            </button>
+        <div class="axis-row">
+            <span class="axis-label">L</span>
+            <div class="trigger-bar"><div class="fill" style="width:@(LeftPercent)%"></div></div>
+            <span class="axis-value">@FormatTrigger(LeftPercent)</span>
         </div>
-    </div>
-</div>
+        <div class="axis-row">
+            <span class="axis-label">R</span>
+            <div class="trigger-bar"><div class="fill" style="width:@(RightPercent)%"></div></div>
+            <span class="axis-value">@FormatTrigger(RightPercent)</span>
+        </div>
 
-<div class="controller-stage">
-    <div class="trigger-strip">
-        <span class="trigger-chip">ZL</span>
-        <div class="trigger-bar">
-            <div class="fill" style="width:@(LeftPercent)%"></div>
-            <span class="label">L</span>
-        </div>
         <div class="led-row">
             @for (int i = 0; i < 4; i++)
             {
                 <span class="led @(i == Session!.SlotIndex && Session.Status == SessionStatus.Connected ? "on" : "")"></span>
             }
         </div>
-        <div class="trigger-bar">
-            <div class="fill right" style="width:@(RightPercent)%"></div>
-            <span class="label">R</span>
-        </div>
-        <span class="trigger-chip">Z</span>
+
+        <ControllerImage Session="Session" />
+
+        <div class="input-caption">@InputCaption</div>
     </div>
 
-    <ControllerImage Session="Session" />
-
-    @if (Session!.Status != SessionStatus.Connected)
-    {
-        <div class="controller-hint">
-            @(Session.Status == SessionStatus.Connecting ? "Connecting…" : "Press any button on the controller to wake it")
+    <div class="overview-side">
+        <div class="card">
+            <div class="card-header">Connection</div>
+            <div class="field-row">
+                <span class="label">Reconnect automatically</span>
+                <ToggleSwitch Value="Session!.Profile.AutoReconnect" ValueChanged="OnAutoReconnectChanged" />
+            </div>
+            <div class="field-row">
+                <span class="label">Stick deadzone</span>
+                <div class="stepper">
+                    <button @onclick="() => AdjustDeadzone(-0.01)">−</button>
+                    <input value="@_deadzoneText" readonly />
+                    <button @onclick="() => AdjustDeadzone(0.01)">+</button>
+                </div>
+            </div>
         </div>
-    }
+
+        <div class="card">
+            <div class="card-header">Status</div>
+            <div class="status-grid">
+                <div class="status-cell">
+                    <div class="k">Slot</div>
+                    <div class="v">P@(Session!.SlotIndex + 1)</div>
+                </div>
+                <div class="status-cell">
+                    <div class="k">Output</div>
+                    <div class="v">@(Session!.Status == SessionStatus.Connected ? "Xbox 360 pad" : "—")</div>
+                </div>
+                <div class="status-cell">
+                    <div class="k">Battery</div>
+                    <div class="v">—</div>
+                </div>
+                <div class="status-cell">
+                    <div class="k">Last seen</div>
+                    <div class="v">@LastSeen</div>
+                </div>
+            </div>
+        </div>
+    </div>
 </div>
 
 @code {
     [Parameter, EditorRequired] public ControllerSession? Session { get; set; }
-    [Parameter] public EventCallback OnRename { get; set; }
-    [Parameter] public EventCallback OnForget { get; set; }
 
     private System.Windows.Forms.Timer? _timer;
     private string _deadzoneText = "0.00";
@@ -85,6 +94,57 @@
 
     private int RightPercent => Session is null ? 0
         : Session.Profile.Calibration.CalibrateTrigger(Session.LastState.RightTrigger, isLeft: false) * 100 / 255;
+
+    private static string FormatTrigger(int percent)
+        => (percent / 100.0).ToString(".00");
+
+    private string LastSeen
+    {
+        get
+        {
+            if (Session!.Status == SessionStatus.Connected)
+                return "now";
+            if (Session.Profile.LastConnectedUtc is not { } utc)
+                return "—";
+            var span = DateTime.UtcNow - utc;
+            if (span.TotalMinutes < 1) return "just now";
+            if (span.TotalHours < 1) return $"{(int)span.TotalMinutes}m";
+            if (span.TotalDays < 1) return $"{(int)span.TotalHours}h";
+            return $"{(int)span.TotalDays}d";
+        }
+    }
+
+    private string InputCaption
+    {
+        get
+        {
+            if (Session!.Status != SessionStatus.Connected)
+                return "waiting for input";
+
+            var state = Session.LastState;
+            var pressed = Enum.GetValues<GcButtons>()
+                .Where(b => b != GcButtons.None && state.IsPressed(b))
+                .Select(b => b.ToString())
+                .ToList();
+            string buttons = pressed.Count == 0 ? "no buttons" : string.Join(" + ", pressed) + " pressed";
+
+            var cal = Session.Profile.Calibration;
+            double x = cal.ApplyDeadzone(CalibrationData.Normalize(state.LeftX, cal.StickLeftCenterX, cal.StickLeftRangeX));
+            double y = cal.ApplyDeadzone(CalibrationData.Normalize(state.LeftY, cal.StickLeftCenterY, cal.StickLeftRangeY));
+            string stick = Math.Sqrt(x * x + y * y) < 0.01
+                ? "stick centered"
+                : $"stick {Direction(x, y)}";
+
+            return $"{buttons} · {stick}";
+        }
+    }
+
+    private static string Direction(double x, double y)
+    {
+        string vert = Math.Abs(y) < 0.4 * Math.Abs(x) ? "" : y > 0 ? "up" : "down";
+        string horiz = Math.Abs(x) < 0.4 * Math.Abs(y) ? "" : x > 0 ? "right" : "left";
+        return vert.Length > 0 && horiz.Length > 0 ? $"{vert}-{horiz}" : vert + horiz;
+    }
 
     private void OnAutoReconnectChanged(bool value) => Manager.SetAutoReconnect(Session!, value);
 

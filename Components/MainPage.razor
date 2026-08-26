@@ -7,7 +7,7 @@
         <div class="sidebar-brand">
             <img src="icon.png" alt="GCPad" />
             <div>
-                <div class="name">GCPAD</div>
+                <div class="name">GCPad</div>
                 <div class="sub">NSO Companion</div>
             </div>
         </div>
@@ -18,6 +18,36 @@
         <button class="nav-item @(ActivePage == Page.Settings ? "active" : "")" @onclick="() => ActivePage = Page.Settings">
             <span class="glyph">&#xE713;</span> Settings
         </button>
+
+        <div class="sidebar-section">
+            <span>Paired</span>
+            <button class="icon-btn" title="Pair new controller" @onclick="PairNew">&#xE710;</button>
+        </div>
+
+        @if (Manager.Sessions.Count == 0)
+        {
+            <div class="empty-hint">
+                Hold SYNC on the controller and click +.
+            </div>
+        }
+        else
+        {
+            @foreach (var item in Manager.Sessions)
+            {
+                <button class="pad-item @(item.Profile.Address == SelectedAddress ? "selected" : "")"
+                        @onclick="() => Select(item.Profile.Address)">
+                    <span class="badge">P@(item.SlotIndex + 1)</span>
+                    <span class="info">
+                        <div class="name">@item.Profile.Nickname</div>
+                        <div class="status @StatusClass(item)">@StatusLabel(item)</div>
+                    </span>
+                </button>
+            }
+        }
+
+        <div class="sidebar-footer">
+            <span class="glyph">&#xE702;</span> @FooterText
+        </div>
     </nav>
 
     <div class="main">
@@ -25,7 +55,7 @@
         <div class="main-content">
             @if (ActivePage == Page.Controllers)
             {
-                <ControllersPage />
+                <ControllersPage SelectedAddress="@SelectedAddress" />
             }
             else if (ActivePage == Page.Settings)
             {
@@ -38,6 +68,46 @@
 @code {
     private enum Page { Controllers, Settings }
     private Page ActivePage { get; set; } = Page.Controllers;
+    private string? SelectedAddress { get; set; }
+
+    [Inject] private IDialogHost DialogHost { get; set; } = default!;
+
+    private string FooterText
+    {
+        get
+        {
+            int connected = Manager.Sessions.Count(s => s.Status == SessionStatus.Connected);
+            return connected > 0 ? $"{connected} connected" : "Adapter ready";
+        }
+    }
+
+    private static string StatusClass(ControllerSession s) => s.Status switch
+    {
+        SessionStatus.Connected => "connected",
+        SessionStatus.Connecting => "connecting",
+        _ => "",
+    };
+
+    private static string StatusLabel(ControllerSession s) => s.Status switch
+    {
+        SessionStatus.Connected => "Connected",
+        SessionStatus.Connecting => "Connecting…",
+        _ => "Asleep",
+    };
+
+    private void Select(string address)
+    {
+        SelectedAddress = address;
+        ActivePage = Page.Controllers;
+    }
+
+    private async Task PairNew()
+    {
+        ActivePage = Page.Controllers;
+        var paired = await DialogHost.ShowPairWizardAsync();
+        if (paired != null)
+            SelectedAddress = paired.Profile.Address;
+    }
 
     protected override void OnInitialized()
     {

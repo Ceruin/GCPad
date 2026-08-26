@@ -49,6 +49,14 @@ public sealed class ControllerSession : IDisposable
     /// <summary>Last decoded report, polled by the UI preview timer.</summary>
     public GcInputState LastState { get; private set; }
 
+    // Input-report rate, counted over rolling 1 s windows for the UI's Hz readout.
+    private int _reportCount;
+    private int _reportRate;
+    private long _rateWindowStart;
+
+    /// <summary>Input reports per second over the last completed window; 0 when not connected.</summary>
+    public int ReportRate => Status == SessionStatus.Connected ? _reportRate : 0;
+
     /// <summary>0 = idle; 1–5 = trigger wizard step in progress.</summary>
     public int TriggerWizardStep { get; private set; }
 
@@ -112,6 +120,8 @@ public sealed class ControllerSession : IDisposable
 
     private void OnDisconnected()
     {
+        _reportRate = 0;
+        _reportCount = 0;
         Feeder.Disconnect();
         CancelCalibration();
         SetStatus(SessionStatus.Disconnected, "Disconnected — press a button on the controller to reconnect");
@@ -120,6 +130,15 @@ public sealed class ControllerSession : IDisposable
     private void OnInput(GcInputState state)
     {
         LastState = state;
+
+        _reportCount++;
+        long now = Environment.TickCount64;
+        if (now - _rateWindowStart >= 1000)
+        {
+            _reportRate = _reportCount;
+            _reportCount = 0;
+            _rateWindowStart = now;
+        }
 
         if (_capturingSticks)
         {

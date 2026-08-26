@@ -47,16 +47,20 @@ internal static class Program
         }
 
         ApplicationConfiguration.Initialize();
-        Application.SetColorMode(SystemColorMode.System);
-        Theme.Initialize();
 
         // Last-resort net: a stray exception from an async event handler must
         // never show the raw "Continue/Quit" crash dialog over a game session.
+        // This has to happen before SetColorMode: that call creates the theme
+        // listener window, and WinForms refuses to change the thread exception
+        // mode once any handle exists on the thread.
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
         Application.ThreadException += (_, e) =>
             MessageBox.Show(
                 $"Something went wrong, but GCPad is still running.\n\nDetails: {e.Exception.Message}",
                 "GCPad", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+
+        Application.SetColorMode(SystemColorMode.System);
+        Theme.Initialize();
 
         if (!ViGEmBusPresent(out string? error))
         {

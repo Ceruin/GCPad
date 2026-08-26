@@ -108,14 +108,51 @@ public sealed class ControllerVisual : Control
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public bool ShowTopStrip { get; set; } = true;
 
+    /// <summary>
+    /// When true, frames render on a transparent background with no scrim
+    /// rectangle or status text — for embedding in a host page that supplies
+    /// its own background, banner, and caption (the Blazor Overview tab).
+    /// Dimming is applied per-pixel in <see cref="CaptureFramePng"/> instead.
+    /// </summary>
+    [System.ComponentModel.Browsable(false)]
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool TransparentBackground { get; set; }
+
     /// <summary>Renders the current frame to PNG bytes — used to stream this
     /// control's output into an <c>&lt;img&gt;</c> element on a Blazor page.</summary>
     public byte[] CaptureFramePng()
     {
+        // Graphics.FromImage keeps the alpha channel; Control.DrawToBitmap
+        // goes through a GDI HDC and would flatten transparency to black.
         using var bmp = new Bitmap(Math.Max(1, Width), Math.Max(1, Height));
-        DrawToBitmap(bmp, new Rectangle(Point.Empty, Size));
+        using (var g = Graphics.FromImage(bmp))
+            RenderFrame(g);
+
         using var ms = new MemoryStream();
-        bmp.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
+        if (TransparentBackground && _dimT > 0.02f)
+        {
+            // Dim only the controller's own pixels (RGB scaled, alpha kept) —
+            // a scrim rectangle would paint a visible box over the card.
+            float k = 1f - _dimT * 0.45f;
+            using var dimmed = new Bitmap(bmp.Width, bmp.Height);
+            using var dg = Graphics.FromImage(dimmed);
+            using var attrs = new System.Drawing.Imaging.ImageAttributes();
+            attrs.SetColorMatrix(new System.Drawing.Imaging.ColorMatrix(new[]
+            {
+                new[] { k, 0f, 0f, 0f, 0f },
+                new[] { 0f, k, 0f, 0f, 0f },
+                new[] { 0f, 0f, k, 0f, 0f },
+                new[] { 0f, 0f, 0f, 1f, 0f },
+                new[] { 0f, 0f, 0f, 0f, 1f },
+            }));
+            dg.DrawImage(bmp, new Rectangle(0, 0, bmp.Width, bmp.Height),
+                0, 0, bmp.Width, bmp.Height, GraphicsUnit.Pixel, attrs);
+            dimmed.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
+        }
+        else
+        {
+            bmp.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
+        }
         return ms.ToArray();
     }
 
@@ -245,12 +282,16 @@ public sealed class ControllerVisual : Control
         g.DrawImage(ShellImage.Value, 0, ShellOffsetY, DesignW, DesignH - ShellOffsetY);
     }
 
-    protected override void OnPaint(PaintEventArgs e)
+    protected override void OnPaint(PaintEventArgs e) => RenderFrame(e.Graphics);
+
+    private void RenderFrame(Graphics g)
     {
-        var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = TextRenderingHint.AntiAlias;
-        g.Clear(Parent?.BackColor ?? Theme.Background);
+        if (TransparentBackground)
+            g.Clear(Color.Transparent);
+        else
+            g.Clear(Parent?.BackColor ?? Theme.Background);
 
         EnsureShellCache();
 
@@ -282,6 +323,11 @@ public sealed class ControllerVisual : Control
 
         g.ResetTransform();
 
+        // Host pages draw their own banner/caption and get per-pixel dimming
+        // in CaptureFramePng — the scrim and text here would double up.
+        if (TransparentBackground)
+            return;
+
         // Disconnection scrim: dims the whole composite.
         if (_dimT > 0.02f)
         {
@@ -309,8 +355,8 @@ public sealed class ControllerVisual : Control
         // L/R trigger humps peeking above the shell's shoulders (sinking as the
         // analog triggers are pulled), with the ZL/Z buttons riding on top of
         // them like the real hardware's Z.
-        DrawTriggerHump(g, new PointF(408, 130), rotationDeg: -17, _lt, GcButtons.L, "ZL", GcButtons.ZL);
-        DrawTriggerHump(g, new PointF(1002, 130), rotationDeg: 17, _rt, GcButtons.R, "Z", GcButtons.Z);
+        DrawTriggerHump(g, new PointF(408, 118), rotationDeg: -17, _lt, GcButtons.L, "ZL", GcButtons.ZL);
+        DrawTriggerHump(g, new PointF(1002, 118), rotationDeg: 17, _rt, GcButtons.R, "Z", GcButtons.Z);
 
         // Dark gate wells behind the stick and C-stick octagon holes.
         FillCircle(g, GateColor, StickCenter, 150);
@@ -378,21 +424,29 @@ public sealed class ControllerVisual : Control
         g.RotateTransform(rotationDeg);
 
         // Trigger body — flat gray, no gradient, so it stays crisp and
-        // unmistakably separate from the purple shell around it.
+        // unmistakably separate from the purple shell around it. Domed on top,
+        // straight vertical sides below like the real trigger's flanks.
         var rect = new RectangleF(-130, -54, 260, 108);
         Color fill = Drawing.Lerp(Color.FromArgb(210, 210, 216), Color.FromArgb(150, 150, 158), pull);
+        using var body = new GraphicsPath();
+        body.AddArc(rect, 180, 180);
+        body.AddLine(rect.Right, rect.Y + rect.Height / 2, rect.Right, rect.Bottom + 40);
+        body.AddLine(rect.Right, rect.Bottom + 40, rect.Left, rect.Bottom + 40);
+        body.AddLine(rect.Left, rect.Bottom + 40, rect.Left, rect.Y + rect.Height / 2);
+        body.CloseFigure();
         using (var brush = new SolidBrush(fill))
-            g.FillEllipse(brush, rect);
+            g.FillPath(brush, body);
         using (var highlight = new Pen(Color.FromArgb(130, Color.White), 5))
             g.DrawArc(highlight, rect.X + 20, rect.Y + 10, rect.Width - 40, rect.Height - 22, 200, 140);
-        using (var pen = new Pen(Outline, 4))
-            g.DrawEllipse(pen, rect);
 
-        // ZL/Z sits centered on the hump's upper half — squarely on top of
-        // the trigger, not floating above it — flat purple, bold outline.
+        // ZL/Z sits in front of the trigger, low on its face — clipped to the
+        // trigger silhouette so it can never poke past the dome's outline; the
+        // shell in the layer above hides its lower half.
+        float inner = rotationDeg < 0 ? 1f : -1f;
         float zSink = Glow(zButton) * 8;
-        var zRect = new RectangleF(-72, -46 + zSink, 144, 60);
+        var zRect = new RectangleF(inner * 30 - 59, -26 + zSink, 118, 64);
         Color zFill = Drawing.Lerp(Color.FromArgb(112, 105, 176), Theme.Accent, Glow(zButton) * 0.85f);
+        g.SetClip(body, CombineMode.Intersect);
         using (var zPath = Drawing.RoundedRect(zRect, 26))
         {
             using (var brush = new SolidBrush(zFill))
@@ -400,8 +454,13 @@ public sealed class ControllerVisual : Control
             using var zPen = new Pen(Outline, 4);
             g.DrawPath(zPen, zPath);
         }
-        DrawLabel(g, zLabel, 19, FontStyle.Bold,
+        DrawLabel(g, zLabel, 16, FontStyle.Bold,
             Glow(zButton) > 0.4f ? Theme.AccentText : Color.FromArgb(232, 229, 250), zRect);
+        g.ResetClip();
+
+        // Trigger outline drawn last so the Z reads as tucked behind the rim.
+        using (var pen = new Pen(Outline, 4))
+            g.DrawPath(pen, body);
 
         g.RotateTransform(-rotationDeg);
         g.TranslateTransform(-pos.X, -pos.Y);
