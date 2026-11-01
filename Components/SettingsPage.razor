@@ -1,19 +1,66 @@
 @namespace GCPad.Blazor.Components
 @inject ConfigStore Store
+@inject AppUpdater Updater
 
 <div class="page-header">
-    <h1 class="page-title">Settings</h1>
+    <div>
+        <h1 class="page-title">Settings</h1>
+        <p class="page-subtitle">Changes are saved immediately.</p>
+    </div>
 </div>
 
 <div class="settings-list">
     <div class="card">
-        <div class="field-row">
-            <span class="label"><span class="glyph">&#xE7E8;</span> Start with Windows</span>
+        <div class="card-header">Startup</div>
+        <div class="setting-row">
+            <div class="text">
+                <div class="title"><span class="glyph">&#xE7E8;</span> Start with Windows</div>
+                <div class="desc">Launches GCPad minimized to the tray when you sign in, so paired controllers reconnect without opening the window.</div>
+            </div>
             <ToggleSwitch Value="_startupEnabled" ValueChanged="OnStartupChanged" />
         </div>
-        <div class="field-row">
-            <span class="label"><span class="glyph">&#xE740;</span> Close to tray</span>
+        <div class="setting-row">
+            <div class="text">
+                <div class="title"><span class="glyph">&#xE740;</span> Close to tray</div>
+                <div class="desc">Closing the window keeps GCPad running in the background. Exit from the tray icon instead.</div>
+            </div>
             <ToggleSwitch Value="Store.Config.MinimizeToTray" ValueChanged="OnCloseToTrayChanged" />
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">Updates</div>
+        <div class="setting-row">
+            <div class="text">
+                <div class="title">Current version @Version</div>
+                <div class="desc">@_updateMessage</div>
+            </div>
+            <div class="detail-actions">
+                <button class="btn" disabled="@(_checking || _downloading)" @onclick="CheckForUpdates">
+                    @(_checking ? "Checking..." : "Check for updates")
+                </button>
+                @if (_update is { IsAvailable: true })
+                {
+                    <button class="btn btn-accent" disabled="@(_downloading)" @onclick="InstallUpdate">
+                        @(_downloading ? "Downloading..." : $"Install v{_update.LatestVersion}")
+                    </button>
+                }
+            </div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">About</div>
+        <div class="setting-row">
+            <div class="text">
+                <div class="title">GCPad @Version</div>
+                <div class="desc">Bluetooth companion for the Nintendo Switch Online GameCube controller. Pairs once, remembers calibration, and shows up in Steam as an Xbox 360 pad through ViGEmBus.</div>
+                <div class="about-links">
+                    <a href="https://github.com/Ceruin/GCPad" target="_blank">GitHub <span class="glyph">&#xE8A7;</span></a>
+                    <a href="https://github.com/Ceruin/GCPad/releases/latest" target="_blank">Releases <span class="glyph">&#xE8A7;</span></a>
+                    <a href="https://github.com/nefarius/ViGEmBus/releases" target="_blank">ViGEmBus driver <span class="glyph">&#xE8A7;</span></a>
+                </div>
+            </div>
         </div>
     </div>
 </div>
@@ -21,6 +68,13 @@
 @code {
     [Inject] private IDialogHost DialogHost { get; set; } = default!;
     private bool _startupEnabled;
+    private bool _checking;
+    private bool _downloading;
+    private string _updateMessage = "Check GitHub for the latest Windows release.";
+    private UpdateInfo? _update;
+
+    private static string Version
+        => typeof(SettingsPage).Assembly.GetName().Version?.ToString(3) ?? "";
 
     protected override void OnInitialized() => _startupEnabled = DialogHost.IsStartupEnabled();
 
@@ -34,5 +88,48 @@
     {
         Store.Config.MinimizeToTray = value;
         Store.Save();
+    }
+
+    private async Task CheckForUpdates()
+    {
+        _checking = true;
+        _updateMessage = "Checking GitHub Releases...";
+        try
+        {
+            _update = await Updater.CheckAsync();
+            _updateMessage = _update.IsAvailable
+                ? $"Version {_update.LatestVersion} is ready to install."
+                : System.Version.TryParse(_update.LatestVersion, out System.Version? latest) &&
+                  System.Version.TryParse(_update.CurrentVersion, out System.Version? current) && latest < current
+                    ? $"Latest published release is {_update.LatestVersion}; this build is newer."
+                    : $"GCPad is up to date ({_update.CurrentVersion}).";
+        }
+        catch (Exception e)
+        {
+            _updateMessage = $"Could not check for updates: {e.Message}";
+        }
+        finally
+        {
+            _checking = false;
+        }
+    }
+
+    private async Task InstallUpdate()
+    {
+        if (_update is not { IsAvailable: true } update)
+            return;
+
+        _downloading = true;
+        _updateMessage = $"Downloading GCPad {_update.LatestVersion}...";
+        try
+        {
+            StagedUpdate stagedUpdate = await Updater.DownloadAndStageAsync(update);
+            DialogHost.ApplyUpdate(stagedUpdate);
+        }
+        catch (Exception e)
+        {
+            _updateMessage = $"Update failed: {e.Message}";
+            _downloading = false;
+        }
     }
 }

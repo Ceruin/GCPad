@@ -1,5 +1,6 @@
 using Windows.Devices.Bluetooth;
 using Windows.Devices.Bluetooth.Advertisement;
+using Windows.Devices.Radios;
 using GCPad.Protocol;
 
 namespace GCPad.Services;
@@ -22,14 +23,34 @@ public sealed class DiscoveredDevice
 /// </summary>
 public sealed class BleScanner : IDisposable
 {
+    private const int StallSeconds = 20;
+
     private readonly BluetoothLEAdvertisementWatcher _watcher;
     private readonly Dictionary<ulong, DiscoveredDevice> _seen = new();
     private readonly object _lock = new();
+    private DateTime _startedUtc;
+    private DateTime _lastAdvertisementUtc;
+    private bool _stopRequested;
 
     /// <summary>Raised on a background thread for every advertisement received.</summary>
     public event Action<DiscoveredDevice>? AdvertisementReceived;
 
     public bool IsRunning => _watcher.Status == BluetoothLEAdvertisementWatcherStatus.Started;
+
+    /// <summary>
+    /// True when Windows has delivered no advertisements for a while. On a normal desk
+    /// that means the adapter's LE scan is stuck, not that the air is empty.
+    /// </summary>
+    public bool IsStalled
+    {
+        get
+        {
+            if (!IsRunning)
+                return true;
+            DateTime lastActivity = _lastAdvertisementUtc > _startedUtc ? _lastAdvertisementUtc : _startedUtc;
+            return (DateTime.UtcNow - lastActivity).TotalSeconds > StallSeconds;
+        }
+    }
 
     public BleScanner()
     {
@@ -40,18 +61,45 @@ public sealed class BleScanner : IDisposable
             ScanningMode = BluetoothLEScanningMode.Active,
         };
         _watcher.Received += OnReceived;
+        _watcher.Stopped += OnStopped;
     }
 
     public void Start()
     {
-        if (!IsRunning)
+        _stopRequested = false;
+        if (_watcher.Status is BluetoothLEAdvertisementWatcherStatus.Created
+            or BluetoothLEAdvertisementWatcherStatus.Stopped
+            or BluetoothLEAdvertisementWatcherStatus.Aborted)
+        {
+            _startedUtc = DateTime.UtcNow;
             _watcher.Start();
+        }
     }
 
     public void Stop()
     {
+        _stopRequested = true;
         if (IsRunning)
             _watcher.Stop();
+    }
+
+    /// <summary>Power-cycles the Bluetooth radio, which clears a stuck LE scan.</summary>
+    public async Task<bool> ResetRadioAsync()
+    {
+        if (await Radio.RequestAccessAsync() != RadioAccessStatus.Allowed)
+            return false;
+
+        Radio? bluetooth = (await Radio.GetRadiosAsync()).FirstOrDefault(r => r.Kind == RadioKind.Bluetooth);
+        if (bluetooth == null)
+            return false;
+
+        Stop();
+        await bluetooth.SetStateAsync(RadioState.Off);
+        await Task.Delay(2500);
+        await bluetooth.SetStateAsync(RadioState.On);
+        await Task.Delay(3000);
+        Start();
+        return true;
     }
 
     /// <summary>Snapshot of every device seen since scanning started.</summary>
@@ -59,6 +107,19 @@ public sealed class BleScanner : IDisposable
     {
         lock (_lock)
             return _seen.Values.ToList();
+    }
+
+    private void OnStopped(BluetoothLEAdvertisementWatcher sender,
+        BluetoothLEAdvertisementWatcherStoppedEventArgs args)
+    {
+        // The adapter aborts scans on radio toggles and sleep/resume; keep listening.
+        if (_stopRequested)
+            return;
+        Task.Delay(2000).ContinueWith(_ =>
+        {
+            if (!_stopRequested)
+                Start();
+        });
     }
 
     private void OnReceived(BluetoothLEAdvertisementWatcher sender,
@@ -76,6 +137,7 @@ public sealed class BleScanner : IDisposable
             device.AddressType = args.BluetoothAddressType;
             device.Rssi = args.RawSignalStrengthInDBm;
             device.LastSeen = DateTime.UtcNow;
+            _lastAdvertisementUtc = device.LastSeen;
 
             string name = args.Advertisement.LocalName;
             if (!string.IsNullOrEmpty(name))
@@ -98,5 +160,6 @@ public sealed class BleScanner : IDisposable
     {
         Stop();
         _watcher.Received -= OnReceived;
+        _watcher.Stopped -= OnStopped;
     }
 }

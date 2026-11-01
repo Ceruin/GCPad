@@ -43,7 +43,7 @@ public sealed class ControllerSession : IDisposable
     public X360Feeder Feeder { get; } = new();
 
     public SessionStatus Status { get; private set; }
-    public string StatusText { get; private set; } = "Disconnected";
+    public string StatusText { get; private set; } = "Press any button on the controller to wake it.";
     public int SlotIndex { get; set; }
 
     /// <summary>Last decoded report, polled by the UI preview timer.</summary>
@@ -76,19 +76,28 @@ public sealed class ControllerSession : IDisposable
         Feeder.RumbleChanged += on => _ = Ble.SetRumbleAsync(on);
     }
 
-    /// <summary>Connects BLE and starts emulation. Safe to call repeatedly; only one attempt runs.</summary>
-    public async Task<bool> ConnectAsync(BluetoothAddressType addressType)
+    /// <summary>Connects the saved Bluetooth address and starts emulation.</summary>
+    public Task<bool> ConnectAsync(BluetoothAddressType addressType)
+        => ConnectAsync(Profile.AddressValue(), addressType);
+
+    /// <summary>Connects a discovered address and starts emulation without changing its saved profile.</summary>
+    public async Task<bool> ConnectAsync(ulong address, BluetoothAddressType addressType)
     {
         if (Status != SessionStatus.Disconnected || !await _connectGate.WaitAsync(0))
             return false;
         try
         {
             SetStatus(SessionStatus.Connecting, "Connecting…");
-            bool ok = await Ble.ConnectAsync(Profile.AddressValue(), addressType, SlotIndex,
-                text => SetStatus(SessionStatus.Connecting, text));
+            string connectionStatus = "Connection failed.";
+            bool ok = await Ble.ConnectAsync(address, addressType, SlotIndex,
+                text =>
+                {
+                    connectionStatus = text;
+                    SetStatus(SessionStatus.Connecting, text);
+                });
             if (!ok)
             {
-                SetStatus(SessionStatus.Disconnected, "Disconnected");
+                SetStatus(SessionStatus.Disconnected, connectionStatus);
                 return false;
             }
 

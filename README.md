@@ -29,6 +29,7 @@ every launch. GCPad's whole design goal is: **set it up once, never think about 
 - **Steam-ready** — emulates an Xbox 360 pad via ViGEmBus; rumble passes back through.
 - **Up to 4 controllers**, each with its own player LED, nickname, and calibration.
 - **Tray app** — close to tray, optional start-with-Windows (launches minimized).
+- **In-app updater** — check for and install the latest Windows release from Settings.
 
 ## Download
 
@@ -36,6 +37,9 @@ Grab the latest `GCPad-win-x64.zip` from the
 [**Releases**](https://github.com/Ceruin/GCPad/releases/latest) page, unzip, and run
 `GCPad.exe`. The runtime is bundled — no .NET install needed. (Windows SmartScreen may
 warn on the unsigned exe: **More info → Run anyway**.)
+
+After launch, open **Settings → Updates** to check for newer releases and install them
+without manually downloading and replacing the app folder.
 
 ## Requirements
 

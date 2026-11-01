@@ -1,9 +1,9 @@
 using Microsoft.AspNetCore.Components.WebView.WindowsForms;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Win32;
+using System.Diagnostics;
 using GCPad.Blazor.Components;
 using GCPad.Services;
-using GCPad.UI.Controls;
 
 namespace GCPad.UI;
 
@@ -30,8 +30,10 @@ public sealed class BlazorMainForm : Form, IDialogHost
         _manager = manager;
         _store = store;
 
-        Text = "GCPad — NSO GameCube Controller Companion";
+        Text = "GCPad";
         try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
+        // Matches --bg in app.css so nothing white flashes while WebView2 spins up.
+        BackColor = Color.FromArgb(22, 22, 24);
         ClientSize = new Size(1180, 720);
         MinimumSize = new Size(980, 620);
         StartPosition = FormStartPosition.CenterScreen;
@@ -40,6 +42,7 @@ public sealed class BlazorMainForm : Form, IDialogHost
         services.AddWindowsFormsBlazorWebView();
         services.AddSingleton(manager);
         services.AddSingleton(store);
+        services.AddSingleton<AppUpdater>();
         services.AddSingleton<IDialogHost>(this);
 
         var webView = new BlazorWebView
@@ -48,6 +51,7 @@ public sealed class BlazorMainForm : Form, IDialogHost
             HostPage = "wwwroot\\index.html",
             Services = services.BuildServiceProvider(),
         };
+        webView.BlazorWebViewInitialized += (_, e) => e.WebView.DefaultBackgroundColor = BackColor;
         webView.RootComponents.Add<MainPage>("#app");
         Controls.Add(webView);
 
@@ -73,11 +77,14 @@ public sealed class BlazorMainForm : Form, IDialogHost
 
     // ── IDialogHost ────────────────────────────────────────────────
 
-    public async Task<ControllerSession?> ShowPairWizardAsync()
+    public async Task<ControllerSession?> ShowPairWizardAsync(ControllerSession? existingSession = null)
     {
-        using var wizard = new PairWizardForm(_manager);
+        using var wizard = new PairWizardForm(_manager, existingSession);
         if (wizard.ShowDialog(this) != DialogResult.OK || wizard.PairedSession is null)
             return null;
+
+        if (existingSession != null)
+            return wizard.PairedSession;
 
         var answer = MessageBox.Show(this,
             "Paired! Calibrate the sticks now? (Takes ~15 seconds and is saved permanently.)",
@@ -103,29 +110,6 @@ public sealed class BlazorMainForm : Form, IDialogHost
         dialog.ShowDialog(this);
     }
 
-    public string? PromptRename(string currentName)
-    {
-        using var dialog = new Form
-        {
-            Text = "Rename Controller",
-            ClientSize = new Size(360, 116),
-            StartPosition = FormStartPosition.CenterParent,
-            FormBorderStyle = FormBorderStyle.FixedDialog,
-            MinimizeBox = false,
-            MaximizeBox = false,
-        };
-        var textBox = new TextBox { Text = currentName, Left = 12, Top = 14, Width = 336 };
-        var okButton = new PillButton { Text = "OK", DialogResult = DialogResult.OK, Left = 168, Top = 66, Width = 86, IsAccent = true };
-        var cancelButton = new PillButton { Text = "Cancel", DialogResult = DialogResult.Cancel, Left = 262, Top = 66, Width = 86 };
-        dialog.Controls.AddRange(new Control[] { textBox, okButton, cancelButton });
-        dialog.AcceptButton = okButton;
-        dialog.CancelButton = cancelButton;
-        Theme.Apply(dialog);
-        textBox.SelectAll();
-
-        return dialog.ShowDialog(this) == DialogResult.OK ? textBox.Text : null;
-    }
-
     public bool ConfirmForget(string nickname)
     {
         var answer = MessageBox.Show(this,
@@ -149,6 +133,57 @@ public sealed class BlazorMainForm : Form, IDialogHost
             key.DeleteValue(StartupValueName, throwOnMissingValue: false);
         _store.Config.RunAtStartup = enabled;
         _store.Save();
+    }
+
+    public void ApplyUpdate(StagedUpdate update)
+    {
+        string scriptPath = Path.Combine(Path.GetTempPath(), $"GCPad-update-{Guid.NewGuid():N}.ps1");
+        File.WriteAllText(scriptPath, """
+            param([int]$ProcessId, [string]$PayloadPath, [string]$StagingRoot, [string]$InstallPath, [string]$ExecutableName)
+            $ErrorActionPreference = 'Stop'
+            Wait-Process -Id $ProcessId -ErrorAction SilentlyContinue
+            $backupPath = "$InstallPath.backup-$([guid]::NewGuid().ToString('N'))"
+            $newInstallCreated = $false
+            try {
+                Move-Item -LiteralPath $InstallPath -Destination $backupPath
+                Move-Item -LiteralPath $PayloadPath -Destination $InstallPath
+                $newInstallCreated = $true
+                Start-Process -FilePath (Join-Path $InstallPath $ExecutableName) -WorkingDirectory $InstallPath
+                try { Remove-Item -LiteralPath $backupPath -Recurse -Force } catch { }
+                try { Remove-Item -LiteralPath $StagingRoot -Recurse -Force } catch { }
+            }
+            catch {
+                if ($newInstallCreated -and (Test-Path -LiteralPath $InstallPath)) {
+                    Remove-Item -LiteralPath $InstallPath -Recurse -Force
+                }
+                if (Test-Path -LiteralPath $backupPath) {
+                    Move-Item -LiteralPath $backupPath -Destination $InstallPath
+                }
+                Add-Type -AssemblyName System.Windows.Forms
+                [System.Windows.Forms.MessageBox]::Show("GCPad could not finish the update. The previous version was restored.`n`n$($_.Exception.Message)", "GCPad updater") | Out-Null
+                throw
+            }
+            """);
+
+        ProcessStartInfo startInfo = new("powershell.exe")
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            WindowStyle = ProcessWindowStyle.Hidden,
+        };
+        startInfo.ArgumentList.Add("-NoProfile");
+        startInfo.ArgumentList.Add("-ExecutionPolicy");
+        startInfo.ArgumentList.Add("Bypass");
+        startInfo.ArgumentList.Add("-File");
+        startInfo.ArgumentList.Add(scriptPath);
+        startInfo.ArgumentList.Add(Environment.ProcessId.ToString());
+        startInfo.ArgumentList.Add(update.PayloadPath);
+        startInfo.ArgumentList.Add(update.StagingRoot);
+        startInfo.ArgumentList.Add(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar));
+        startInfo.ArgumentList.Add(Path.GetFileName(Application.ExecutablePath));
+        Process.Start(startInfo);
+        _exiting = true;
+        Close();
     }
 
     // ── Tray plumbing ────────────────────────────────────────────────

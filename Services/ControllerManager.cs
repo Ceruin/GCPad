@@ -39,14 +39,25 @@ public sealed class ControllerManager : IDisposable
 
         _scanner.AdvertisementReceived += OnAdvertisement;
         _scanner.Start();
+        _healthTimer = new System.Threading.Timer(_ => Changed?.Invoke(), null, 5000, 5000);
+    }
 
-        // Bonded/cached controllers can be reachable without advertising in
-        // scan results — try each known one once at startup.
-        foreach (var session in Sessions)
-        {
-            if (session.Profile.AutoReconnect)
-                _ = session.ConnectAsync(BluetoothAddressType.Public);
-        }
+    private System.Threading.Timer? _healthTimer;
+
+    /// <summary>True when Windows is delivering no Bluetooth advertisements at all.</summary>
+    public bool BluetoothStalled => _scanner.IsStalled;
+
+    /// <summary>Power-cycles the Bluetooth radio to recover a scan that returns nothing.</summary>
+    public Task<bool> ResetBluetoothAsync() => _scanner.ResetRadioAsync();
+
+    /// <summary>Connects using the address type most recently reported by BLE scanning.</summary>
+    public Task<bool> ConnectAsync(ControllerSession session)
+    {
+        DiscoveredDevice? discovered = _scanner.Snapshot()
+            .FirstOrDefault(device => device.Address == session.Profile.AddressValue());
+        BluetoothAddressType addressType = discovered?.AddressType ?? BluetoothAddressType.Public;
+        ulong address = discovered?.Address ?? session.Profile.AddressValue();
+        return session.ConnectAsync(address, addressType);
     }
 
     private ControllerSession AddSession(ControllerProfile profile)
@@ -108,10 +119,14 @@ public sealed class ControllerManager : IDisposable
     }
 
     /// <summary>Pairs a controller selected in the wizard and remembers it permanently.</summary>
-    public async Task<ControllerSession?> PairNewAsync(DiscoveredDevice device)
+    public async Task<ControllerSession?> PairNewAsync(DiscoveredDevice device,
+        ControllerSession? existingSession = null)
     {
         // A controller must never stay on the ignore list.
         _store.Config.IgnoredBleAddresses.Remove(ControllerProfile.FormatAddress(device.Address));
+
+        if (existingSession != null)
+            return await ReassignControllerAsync(existingSession, device);
 
         var profile = _store.GetOrCreateProfile(device.Address, device.Name);
 
@@ -120,8 +135,28 @@ public sealed class ControllerManager : IDisposable
             session = _sessions.FirstOrDefault(s => s.Profile == profile);
         session ??= AddSession(profile);
 
-        bool ok = await session.ConnectAsync(device.AddressType);
+        bool ok = await session.ConnectAsync(device.Address, device.AddressType);
         return ok ? session : null;
+    }
+
+    private async Task<ControllerSession?> ReassignControllerAsync(ControllerSession session,
+        DiscoveredDevice device)
+    {
+        string newAddress = ControllerProfile.FormatAddress(device.Address);
+        if (_store.Config.Controllers.TryGetValue(newAddress, out ControllerProfile? assignedProfile) &&
+            assignedProfile != session.Profile)
+            throw new InvalidOperationException("This Bluetooth device is already assigned to another profile.");
+
+        bool connected = await session.ConnectAsync(device.Address, device.AddressType);
+        if (!connected)
+            return null;
+
+        _store.Config.Controllers.Remove(session.Profile.Address);
+        session.Profile.Address = newAddress;
+        _store.Config.Controllers[newAddress] = session.Profile;
+        _store.Save();
+        Changed?.Invoke();
+        return session;
     }
 
     public void Rename(ControllerSession session, string nickname)
@@ -162,6 +197,7 @@ public sealed class ControllerManager : IDisposable
 
     public void Dispose()
     {
+        _healthTimer?.Dispose();
         _scanner.AdvertisementReceived -= OnAdvertisement;
         _scanner.Dispose();
         foreach (var session in Sessions)

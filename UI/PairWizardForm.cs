@@ -20,6 +20,7 @@ public sealed class PairWizardForm : Form
     private enum WizardPhase { Baseline, Search }
 
     private readonly ControllerManager _manager;
+    private readonly ControllerSession? _existingSession;
     private readonly Label _instructions;
     private readonly ListView _deviceList;
     private readonly PillButton _pairButton;
@@ -37,11 +38,13 @@ public sealed class PairWizardForm : Form
 
     public ControllerSession? PairedSession { get; private set; }
 
-    public PairWizardForm(ControllerManager manager)
+    public PairWizardForm(ControllerManager manager, ControllerSession? existingSession = null)
     {
         _manager = manager;
+        _existingSession = existingSession;
 
-        Text = "Pair New Controller";
+        Text = existingSession == null ? "Pair New Controller" : "Reconnect Saved Controller";
+        try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
         StartPosition = FormStartPosition.CenterParent;
         ClientSize = new Size(600, 470);
         MinimizeBox = false;
@@ -86,7 +89,13 @@ public sealed class PairWizardForm : Form
             Padding = new Padding(16, 13, 16, 13),
         };
         var cancelButton = new PillButton { Text = "Cancel", Width = 104, Margin = new Padding(10, 0, 0, 0), DialogResult = DialogResult.Cancel, IconGlyph = "" };
-        _pairButton = new PillButton { Text = "Pair", Width = 106, Enabled = false, IsAccent = true, IconGlyph = "" };
+        _pairButton = new PillButton
+        {
+            Text = existingSession == null ? "Pair" : "Reconnect",
+            Width = 106,
+            Enabled = false,
+            IsAccent = true,
+        };
         _pairButton.Click += async (_, _) => await PairSelectedAsync();
         _ignoreAllButton = new PillButton { Text = "Ignore All", Width = 140, IsAccent = true, IconGlyph = "" };
         _ignoreAllButton.Click += (_, _) => IgnoreAllAndContinue();
@@ -174,8 +183,11 @@ public sealed class PairWizardForm : Form
         Theme.Apply(this);
         _statusLabel.ForeColor = Theme.TextMuted;
 
-        // First run: offer the noise filter. Later runs: straight to searching.
-        SetPhase(_manager.IgnoredDeviceCount == 0 ? WizardPhase.Baseline : WizardPhase.Search);
+        // Rebinding skips the noise filter and shows devices hidden by earlier scans.
+        _showIgnoredCheck.Checked = existingSession != null;
+        SetPhase(existingSession != null || _manager.IgnoredDeviceCount > 0
+            ? WizardPhase.Search
+            : WizardPhase.Baseline);
 
         _refreshTimer = new System.Windows.Forms.Timer { Interval = 750 };
         _refreshTimer.Tick += (_, _) => RefreshDevices();
@@ -191,9 +203,12 @@ public sealed class PairWizardForm : Form
             ? "Step 1 of 2 — hide Bluetooth noise (optional)\n\n" +
               "Leave the controller asleep, then click Ignore All.\n" +
               "Future searches will hide everything listed below."
-            : "Step 2 of 2 — find your controller\n\n" +
-              "Hold SYNC (next to USB-C) until the LEDs sweep,\n" +
-              "then select the controller and click Pair.";
+            : _existingSession != null
+                ? "Hold SYNC until the LEDs sweep, then select the controller\n" +
+                  "to reconnect it to the saved profile and calibration."
+                : "Step 2 of 2 — find your controller\n\n" +
+                  "Hold SYNC (next to USB-C) until the LEDs sweep,\n" +
+                  "then select the controller and click Pair.";
 
         _ignoreAllButton.Visible = baseline;
         _skipButton.Visible = baseline;
@@ -207,20 +222,31 @@ public sealed class PairWizardForm : Form
 
     private void RefreshDevices()
     {
-        var knownAddresses = _manager.Sessions
-            .Select(s => s.Profile.AddressValue())
-            .ToHashSet();
+        _manager.Scanner.Start();
+        List<DiscoveredDevice> devices = _manager.Scanner.Snapshot();
+        if (_existingSession != null)
+        {
+            HashSet<ulong> otherKnownAddresses = _manager.Sessions
+                .Where(session => session != _existingSession)
+                .Select(session => session.Profile.AddressValue())
+                .ToHashSet();
+            devices = devices.Where(device => !otherKnownAddresses.Contains(device.Address)).ToList();
+        }
 
-        var devices = _manager.Scanner.Snapshot()
-            .Where(d => !knownAddresses.Contains(d.Address))
-            .ToList();
-
+        bool showingIgnoredFallback = false;
         if (_phase == WizardPhase.Search)
         {
-            devices = devices
+            List<DiscoveredDevice> recentDevices = devices
                 .Where(d => (DateTime.UtcNow - d.LastSeen).TotalSeconds < 12)
-                .Where(d => _showIgnoredCheck.Checked || !_manager.IsIgnored(d.Address))
                 .ToList();
+            devices = _showIgnoredCheck.Checked
+                ? recentDevices
+                : recentDevices.Where(device => !_manager.IsIgnored(device.Address)).ToList();
+            if (devices.Count == 0 && recentDevices.Count > 0)
+            {
+                devices = recentDevices;
+                showingIgnoredFallback = true;
+            }
         }
 
         devices = devices
@@ -261,6 +287,8 @@ public sealed class PairWizardForm : Form
             ? devices.Count == 0
                 ? "Listening for nearby devices…"
                 : $"{devices.Count} nearby device(s) will be ignored."
+            : showingIgnoredFallback
+                ? "No new devices found; showing previously ignored devices."
             : devices.Count == 0
                 ? "Scanning… hold SYNC on the controller."
                 : $"Scanning… {devices.Count} device(s) in range.";
@@ -305,7 +333,7 @@ public sealed class PairWizardForm : Form
 
         try
         {
-            PairedSession = await _manager.PairNewAsync(device);
+            PairedSession = await _manager.PairNewAsync(device, _existingSession);
         }
         catch (Exception)
         {

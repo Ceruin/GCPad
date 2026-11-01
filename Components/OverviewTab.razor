@@ -5,8 +5,15 @@
 <div class="overview-layout">
     <div class="card live-card">
         <div class="card-header-row">
-            <span class="card-header">Live Input</span>
-            <span class="hz">@Session!.ReportRate Hz</span>
+            <span class="card-header">Live input</span>
+            @if (Connected)
+            {
+                <span class="chip live">@Session!.ReportRate Hz</span>
+            }
+            else
+            {
+                <span class="chip">idle</span>
+            }
         </div>
 
         <div class="axis-row">
@@ -20,10 +27,10 @@
             <span class="axis-value">@FormatTrigger(RightPercent)</span>
         </div>
 
-        <div class="led-row">
+        <div class="led-row" title="Player LED">
             @for (int i = 0; i < 4; i++)
             {
-                <span class="led @(i == Session!.SlotIndex && Session.Status == SessionStatus.Connected ? "on" : "")"></span>
+                <span class="led @(i == Session!.SlotIndex && Connected ? "on" : "")"></span>
             }
         </div>
 
@@ -42,32 +49,26 @@
             <div class="field-row">
                 <span class="label">Stick deadzone</span>
                 <div class="stepper">
-                    <button @onclick="() => AdjustDeadzone(-0.01)">−</button>
+                    <button title="Decrease" @onclick="() => AdjustDeadzone(-0.01)">&minus;</button>
                     <input value="@_deadzoneText" readonly />
-                    <button @onclick="() => AdjustDeadzone(0.01)">+</button>
+                    <button title="Increase" @onclick="() => AdjustDeadzone(0.01)">+</button>
                 </div>
             </div>
         </div>
 
-        <div class="card">
+        <div class="card kv-list">
             <div class="card-header">Status</div>
-            <div class="status-grid">
-                <div class="status-cell">
-                    <div class="k">Slot</div>
-                    <div class="v">P@(Session!.SlotIndex + 1)</div>
-                </div>
-                <div class="status-cell">
-                    <div class="k">Output</div>
-                    <div class="v">@(Session!.Status == SessionStatus.Connected ? "Xbox 360 pad" : "—")</div>
-                </div>
-                <div class="status-cell">
-                    <div class="k">Battery</div>
-                    <div class="v">—</div>
-                </div>
-                <div class="status-cell">
-                    <div class="k">Last seen</div>
-                    <div class="v">@LastSeen</div>
-                </div>
+            <div class="field-row">
+                <span class="label">Player slot</span>
+                <span class="value">P@(Session!.SlotIndex + 1)</span>
+            </div>
+            <div class="field-row">
+                <span class="label">Output</span>
+                <span class="value">@(Connected ? "Xbox 360 pad" : "None")</span>
+            </div>
+            <div class="field-row">
+                <span class="label">Last seen</span>
+                <span class="value">@LastSeen</span>
             </div>
         </div>
     </div>
@@ -78,6 +79,8 @@
 
     private System.Windows.Forms.Timer? _timer;
     private string _deadzoneText = "0.00";
+
+    private bool Connected => Session?.Status == SessionStatus.Connected;
 
     protected override void OnParametersSet()
         => _deadzoneText = Session!.Profile.Calibration.StickDeadzone.ToString("0.00");
@@ -102,15 +105,15 @@
     {
         get
         {
-            if (Session!.Status == SessionStatus.Connected)
-                return "now";
-            if (Session.Profile.LastConnectedUtc is not { } utc)
-                return "—";
+            if (Connected)
+                return "Now";
+            if (Session!.Profile.LastConnectedUtc is not { } utc)
+                return "Never";
             var span = DateTime.UtcNow - utc;
-            if (span.TotalMinutes < 1) return "just now";
-            if (span.TotalHours < 1) return $"{(int)span.TotalMinutes}m";
-            if (span.TotalDays < 1) return $"{(int)span.TotalHours}h";
-            return $"{(int)span.TotalDays}d";
+            if (span.TotalMinutes < 1) return "Just now";
+            if (span.TotalHours < 1) return $"{(int)span.TotalMinutes} min ago";
+            if (span.TotalDays < 1) return $"{(int)span.TotalHours} h ago";
+            return $"{(int)span.TotalDays} d ago";
         }
     }
 
@@ -118,15 +121,15 @@
     {
         get
         {
-            if (Session!.Status != SessionStatus.Connected)
-                return "waiting for input";
+            if (!Connected)
+                return "Controller is asleep";
 
-            var state = Session.LastState;
+            var state = Session!.LastState;
             var pressed = Enum.GetValues<GcButtons>()
                 .Where(b => b != GcButtons.None && state.IsPressed(b))
                 .Select(b => b.ToString())
                 .ToList();
-            string buttons = pressed.Count == 0 ? "no buttons" : string.Join(" + ", pressed) + " pressed";
+            string buttons = pressed.Count == 0 ? "No buttons" : string.Join(" + ", pressed);
 
             var cal = Session.Profile.Calibration;
             double x = cal.ApplyDeadzone(CalibrationData.Normalize(state.LeftX, cal.StickLeftCenterX, cal.StickLeftRangeX));

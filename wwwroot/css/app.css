@@ -1,20 +1,26 @@
 :root {
-    --bg: #18181b;
-    --bg-elevated: #1f1f23;
-    --surface: #232328;
-    --surface-2: #2a2a30;
-    --border: #35353c;
+    --bg: #161618;
+    --bg-elevated: #1c1c1f;
+    --surface: #212125;
+    --surface-2: #29292e;
+    --surface-3: #323238;
+    --border: #303036;
+    --border-strong: #3d3d45;
     --text: #f2f2f4;
-    --text-muted: #9a9aa4;
-    --text-faint: #6b6b75;
+    --text-muted: #a0a0aa;
+    --text-faint: #6c6c76;
     --accent: #3d7df5;
     --accent-hover: #5c92f7;
     --accent-text: #ffffff;
     --success: #6fce6a;
     --warning: #f5b942;
     --danger: #f0685f;
-    --radius: 10px;
-    --radius-lg: 14px;
+    --radius-sm: 6px;
+    --radius: 8px;
+    --radius-lg: 12px;
+    --glyph: "Segoe MDL2 Assets";
+    --mono: "Cascadia Mono", Consolas, monospace;
+    --shadow-menu: 0 12px 32px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(0, 0, 0, 0.3);
 }
 
 * {
@@ -27,10 +33,12 @@ html, body {
     height: 100%;
     background: var(--bg);
     color: var(--text);
-    font-family: "Segoe UI", -apple-system, sans-serif;
-    font-size: 14px;
+    font-family: "Segoe UI Variable Text", "Segoe UI", -apple-system, sans-serif;
+    font-size: 13.5px;
+    line-height: 1.4;
     overflow: hidden;
     user-select: none;
+    -webkit-font-smoothing: antialiased;
 }
 
 #app {
@@ -45,10 +53,35 @@ html, body {
 
 button {
     font-family: inherit;
+    font-size: inherit;
+    color: inherit;
     cursor: pointer;
 }
 
-/* Dark scrollbars — WebView2 defaults to the light Chromium scrollbar. */
+button:focus-visible,
+input:focus-visible,
+a:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+a {
+    color: var(--accent-hover);
+    text-decoration: none;
+}
+
+a:hover {
+    text-decoration: underline;
+}
+
+.glyph {
+    font-family: var(--glyph);
+    font-size: 14px;
+    line-height: 1;
+    flex-shrink: 0;
+}
+
+/* Dark scrollbars. WebView2 defaults to the light Chromium scrollbar. */
 ::-webkit-scrollbar {
     width: 10px;
     height: 10px;
@@ -59,36 +92,17 @@ button {
 }
 
 ::-webkit-scrollbar-thumb {
-    background: var(--surface-2);
+    background: var(--surface-3);
     border-radius: 999px;
     border: 2px solid var(--bg);
 }
 
 ::-webkit-scrollbar-thumb:hover {
-    background: var(--border);
+    background: var(--border-strong);
 }
 
 ::-webkit-scrollbar-corner {
     background: transparent;
-}
-
-/* ── Top bar ─────────────────────────────────────────────────── */
-
-.topbar {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    height: 48px;
-    padding: 0 14px;
-    background: var(--bg);
-    -webkit-app-region: drag;
-    flex-shrink: 0;
-}
-
-.topbar .app-name {
-    font-weight: 600;
-    color: var(--text-muted);
-    font-size: 13px;
 }
 
 /* ── Shell layout ────────────────────────────────────────────── */
@@ -100,33 +114,33 @@ button {
 }
 
 .sidebar {
-    width: 220px;
+    width: 232px;
     flex-shrink: 0;
     background: var(--bg-elevated);
     border-right: 1px solid var(--border);
     display: flex;
     flex-direction: column;
-    padding: 18px 12px;
-    -webkit-app-region: no-drag;
+    padding: 16px 12px 12px 12px;
 }
 
 .sidebar-brand {
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 4px 8px 22px 8px;
+    padding: 2px 8px 18px 8px;
 }
 
 .sidebar-brand img {
-    width: 40px;
-    height: 40px;
-    border-radius: 10px;
+    width: 36px;
+    height: 36px;
+    border-radius: 9px;
 }
 
 .sidebar-brand .name {
-    font-size: 17px;
-    font-weight: 700;
-    letter-spacing: 0.5px;
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: 0.2px;
+    line-height: 1.2;
 }
 
 .sidebar-brand .sub {
@@ -134,22 +148,24 @@ button {
     color: var(--text-faint);
     letter-spacing: 1px;
     text-transform: uppercase;
+    margin-top: 2px;
 }
 
 .nav-item {
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 10px 12px;
+    height: 36px;
+    padding: 0 12px;
     border-radius: var(--radius);
     color: var(--text-muted);
-    font-size: 14px;
     font-weight: 500;
     border: none;
     background: transparent;
     text-align: left;
     width: 100%;
     margin-bottom: 2px;
+    transition: background 0.1s ease, color 0.1s ease;
 }
 
 .nav-item:hover {
@@ -164,164 +180,43 @@ button {
 }
 
 .nav-item .glyph {
-    font-family: "Segoe MDL2 Assets";
-    font-size: 16px;
+    font-size: 15px;
     width: 20px;
     text-align: center;
 }
-
-.main {
-    position: relative;
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-    padding: 16px 26px;
-    overflow-y: auto;
-}
-
-/* Faint centered brand mark that fills otherwise-empty page space —
-   grayscale + very low opacity so it never competes with real content. */
-.main-watermark {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    pointer-events: none;
-    z-index: 0;
-    overflow: hidden;
-}
-
-.main-watermark img {
-    width: 420px;
-    height: 420px;
-    opacity: 0.045;
-    filter: grayscale(1);
-}
-
-.main-content {
-    position: relative;
-    z-index: 1;
-    display: flex;
-    flex-direction: column;
-    flex: 1;
-    min-height: 0;
-}
-
-.page-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 12px;
-}
-
-.page-title {
-    font-size: 22px;
-    font-weight: 700;
-    margin: 0;
-}
-
-/* ── Buttons ─────────────────────────────────────────────────── */
-
-.btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    height: 34px;
-    padding: 0 16px;
-    border-radius: 999px;
-    border: 1px solid var(--border);
-    background: var(--surface-2);
-    color: var(--text);
-    font-size: 13.5px;
-    font-weight: 600;
-    transition: background 0.12s ease, border-color 0.12s ease, transform 0.06s ease;
-    white-space: nowrap;
-}
-
-.btn:hover {
-    background: var(--border);
-}
-
-.btn:active {
-    transform: scale(0.97);
-}
-
-.btn:disabled {
-    opacity: 0.45;
-    cursor: default;
-    transform: none;
-}
-
-.btn .glyph {
-    font-family: "Segoe MDL2 Assets";
-    font-size: 13px;
-}
-
-.btn-accent {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: var(--accent-text);
-}
-
-.btn-accent:hover {
-    background: var(--accent-hover);
-}
-
-.btn-danger-outline {
-    color: var(--danger);
-}
-
-.btn-sm {
-    height: 28px;
-    padding: 0 12px;
-    font-size: 12.5px;
-}
-
-/* ── Cards ───────────────────────────────────────────────────── */
-
-.card {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
-    padding: 12px 16px;
-}
-
-.card-header {
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.8px;
-    color: var(--text-faint);
-    text-transform: uppercase;
-    margin-bottom: 12px;
-}
-
-/* ── Sidebar paired list ─────────────────────────────────────── */
 
 .sidebar-section {
     display: flex;
     align-items: center;
     justify-content: space-between;
     font-size: 11px;
-    font-weight: 700;
+    font-weight: 600;
     letter-spacing: 1px;
     text-transform: uppercase;
     color: var(--text-faint);
-    padding: 20px 8px 8px 8px;
+    padding: 20px 8px 6px 12px;
+}
+
+.sidebar-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    margin: 0 -4px;
+    padding: 0 4px;
 }
 
 .pad-item {
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 8px 10px;
+    padding: 7px 10px;
     border-radius: var(--radius);
     border: none;
     background: transparent;
     text-align: left;
     width: 100%;
     margin-bottom: 2px;
+    transition: background 0.1s ease;
 }
 
 .pad-item:hover {
@@ -337,13 +232,13 @@ button {
     flex-shrink: 0;
     width: 30px;
     height: 26px;
-    border-radius: 6px;
+    border-radius: var(--radius-sm);
     background: var(--surface-2);
     display: flex;
     align-items: center;
     justify-content: center;
     font-size: 11px;
-    font-weight: 700;
+    font-weight: 600;
     color: var(--text-muted);
 }
 
@@ -358,41 +253,103 @@ button {
 }
 
 .pad-item .name {
-    font-weight: 600;
+    font-weight: 500;
     font-size: 13px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
 
-/* Default (Asleep) is amber to match the header status pill. */
 .pad-item .status {
+    display: flex;
+    align-items: center;
+    gap: 6px;
     font-size: 11.5px;
-    color: var(--warning);
+    color: var(--text-muted);
+    margin-top: 1px;
 }
 
-.pad-item .status.connected { color: var(--success); }
-
 .sidebar-footer {
-    margin-top: auto;
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 10px 8px 0 8px;
+    padding: 12px 12px 0 12px;
     font-size: 12px;
     color: var(--text-faint);
+    border-top: 1px solid var(--border);
+    margin-top: 8px;
 }
 
 .sidebar-footer .glyph {
-    font-family: "Segoe MDL2 Assets";
     font-size: 13px;
 }
 
 .empty-hint {
     color: var(--text-muted);
+    font-size: 12.5px;
+    line-height: 1.55;
+    padding: 4px 12px;
+}
+
+/* ── Main column ─────────────────────────────────────────────── */
+
+.main {
+    position: relative;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding: 20px 28px 24px 28px;
+    overflow-y: auto;
+}
+
+/* Faint brand mark filling otherwise-empty page space. Grayscale and very
+   low opacity so it never competes with real content. */
+.main-watermark {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    z-index: 0;
+    overflow: hidden;
+}
+
+.main-watermark img {
+    width: 420px;
+    height: 420px;
+    opacity: 0.04;
+    filter: grayscale(1);
+}
+
+.main-content {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+}
+
+.page-header {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    margin-bottom: 16px;
+}
+
+.page-title {
+    font-size: 22px;
+    font-weight: 600;
+    line-height: 1.2;
+    margin: 0;
+}
+
+.page-subtitle {
+    color: var(--text-muted);
     font-size: 13px;
-    line-height: 1.6;
-    padding: 6px 4px;
+    margin: 4px 0 0 0;
 }
 
 /* ── Status dot ──────────────────────────────────────────────── */
@@ -406,7 +363,139 @@ button {
 }
 
 .dot.connected { background: var(--success); }
-.dot.connecting { background: var(--warning); }
+.dot.connecting { background: var(--warning); animation: pulse 1.2s ease-in-out infinite; }
+.dot.asleep { background: var(--text-faint); }
+
+@keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.35; }
+}
+
+/* ── Buttons ─────────────────────────────────────────────────── */
+
+.btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 34px;
+    padding: 0 16px;
+    border-radius: 999px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface-2);
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    transition: background 0.12s ease, border-color 0.12s ease, transform 0.06s ease;
+}
+
+.btn:hover {
+    background: var(--surface-3);
+}
+
+.btn:active {
+    transform: scale(0.97);
+}
+
+.btn:disabled {
+    opacity: 0.45;
+    cursor: default;
+    transform: none;
+}
+
+.btn .glyph {
+    font-size: 13px;
+}
+
+.btn-accent {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-text);
+}
+
+.btn-accent:hover {
+    background: var(--accent-hover);
+    border-color: var(--accent-hover);
+}
+
+.btn-square {
+    width: 34px;
+    padding: 0;
+}
+
+.btn-square .glyph {
+    font-size: 14px;
+}
+
+.icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    background: transparent;
+    border: none;
+    color: var(--text-faint);
+    font-family: var(--glyph);
+    font-size: 13px;
+    border-radius: var(--radius-sm);
+    transition: background 0.1s ease, color 0.1s ease;
+}
+
+.icon-btn:hover {
+    color: var(--text);
+    background: var(--surface-2);
+}
+
+/* ── Cards ───────────────────────────────────────────────────── */
+
+.card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 14px 16px;
+}
+
+.card-header {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.9px;
+    color: var(--text-faint);
+    text-transform: uppercase;
+    margin-bottom: 12px;
+}
+
+.card-header-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+}
+
+.card-header-row .card-header {
+    margin-bottom: 0;
+}
+
+.card-desc {
+    color: var(--text-muted);
+    font-size: 13px;
+    line-height: 1.55;
+    margin: 0 0 12px 0;
+}
+
+.chip {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-muted);
+    background: var(--surface-2);
+    border-radius: 999px;
+    padding: 2px 8px;
+}
+
+.chip.live {
+    color: var(--success);
+}
 
 /* ── Detail panel ────────────────────────────────────────────── */
 
@@ -421,7 +510,7 @@ button {
     display: flex;
     align-items: flex-start;
     gap: 14px;
-    margin-bottom: 6px;
+    margin-bottom: 4px;
 }
 
 .detail-head-text {
@@ -431,12 +520,42 @@ button {
 .detail-title-row {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
+    height: 32px;
 }
 
 .detail-title {
-    font-size: 24px;
-    font-weight: 700;
+    font-size: 22px;
+    font-weight: 600;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.rename-input {
+    height: 32px;
+    width: 280px;
+    padding: 0 10px;
+    font-family: inherit;
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--accent);
+    border-radius: var(--radius-sm);
+}
+
+.rename-input:focus {
+    outline: none;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+.detail-sub {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 6px;
 }
 
 .pill {
@@ -446,7 +565,7 @@ button {
     padding: 3px 10px;
     border-radius: 999px;
     font-size: 11.5px;
-    font-weight: 700;
+    font-weight: 600;
 }
 
 .pill-success {
@@ -459,37 +578,16 @@ button {
     background: color-mix(in srgb, var(--warning) 14%, transparent);
 }
 
-.dot.asleep { background: var(--warning); }
-
-.mac {
-    font-family: Consolas, monospace;
-    font-size: 12px;
-    color: var(--text-faint);
-    letter-spacing: 0.5px;
-}
-
-.icon-btn {
-    background: transparent;
-    border: none;
-    color: var(--text-faint);
-    font-family: "Segoe MDL2 Assets";
-    font-size: 13px;
-    padding: 4px;
-    border-radius: 6px;
-}
-
-.icon-btn:hover {
-    color: var(--text);
+.pill-muted {
+    color: var(--text-muted);
     background: var(--surface-2);
 }
 
-.detail-sub {
+.mac {
+    font-family: var(--mono);
     font-size: 12px;
-    color: var(--text-muted);
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-top: 6px;
+    color: var(--text-faint);
+    letter-spacing: 0.4px;
 }
 
 .detail-actions {
@@ -497,14 +595,6 @@ button {
     display: flex;
     gap: 8px;
     align-items: center;
-}
-
-.btn-square {
-    width: 34px;
-    padding: 0;
-    justify-content: center;
-    font-family: "Segoe MDL2 Assets";
-    font-size: 14px;
 }
 
 /* ── Overflow menu ───────────────────────────────────────────── */
@@ -527,12 +617,12 @@ button {
     top: calc(100% + 6px);
     right: 0;
     z-index: 6;
-    min-width: 190px;
-    background: var(--bg-elevated);
-    border: 1px solid var(--border);
+    min-width: 200px;
+    background: var(--surface-2);
+    border: 1px solid var(--border-strong);
     border-radius: var(--radius);
     padding: 5px;
-    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+    box-shadow: var(--shadow-menu);
 }
 
 .menu-item {
@@ -540,9 +630,10 @@ button {
     align-items: center;
     gap: 10px;
     width: 100%;
-    padding: 8px 10px;
+    height: 34px;
+    padding: 0 10px;
     border: none;
-    border-radius: 7px;
+    border-radius: var(--radius-sm);
     background: transparent;
     color: var(--text);
     font-size: 13px;
@@ -550,7 +641,7 @@ button {
 }
 
 .menu-item:hover {
-    background: var(--surface-2);
+    background: var(--surface-3);
 }
 
 .menu-item.danger {
@@ -558,8 +649,18 @@ button {
 }
 
 .menu-item .glyph {
-    font-family: "Segoe MDL2 Assets";
     font-size: 13px;
+    color: var(--text-muted);
+}
+
+.menu-item.danger .glyph {
+    color: var(--danger);
+}
+
+.menu-sep {
+    height: 1px;
+    background: var(--border);
+    margin: 4px 6px;
 }
 
 /* ── Wake banner ─────────────────────────────────────────────── */
@@ -568,32 +669,30 @@ button {
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 10px 14px;
+    height: 40px;
+    padding: 0 14px;
     margin-bottom: 14px;
     border-radius: var(--radius);
-    border: 1px solid color-mix(in srgb, var(--warning) 35%, transparent);
-    background: color-mix(in srgb, var(--warning) 10%, transparent);
+    border: 1px solid color-mix(in srgb, var(--warning) 30%, transparent);
+    background: color-mix(in srgb, var(--warning) 9%, transparent);
     color: var(--warning);
     font-size: 13px;
 }
 
-.wake-banner .glyph {
-    font-family: "Segoe MDL2 Assets";
-    font-size: 14px;
-}
-
 .wake-banner .text {
     flex: 1;
+    color: var(--text);
 }
 
 .wake-banner .retry {
     background: transparent;
     border: none;
     color: var(--warning);
-    font-weight: 700;
+    font-weight: 600;
     font-size: 13px;
-    padding: 2px 6px;
-    border-radius: 6px;
+    height: 26px;
+    padding: 0 8px;
+    border-radius: var(--radius-sm);
 }
 
 .wake-banner .retry:hover {
@@ -604,9 +703,9 @@ button {
 
 .tabs {
     display: flex;
-    gap: 4px;
+    gap: 22px;
     border-bottom: 1px solid var(--border);
-    margin-bottom: 12px;
+    margin-bottom: 14px;
 }
 
 .tab {
@@ -614,10 +713,11 @@ button {
     border: none;
     color: var(--text-muted);
     font-size: 13.5px;
-    font-weight: 600;
-    padding: 10px 4px;
-    margin-right: 20px;
+    font-weight: 500;
+    padding: 10px 2px;
+    margin-bottom: -1px;
     border-bottom: 2px solid transparent;
+    transition: color 0.1s ease;
 }
 
 .tab:hover {
@@ -626,6 +726,7 @@ button {
 
 .tab.active {
     color: var(--text);
+    font-weight: 600;
     border-bottom-color: var(--accent);
 }
 
@@ -633,7 +734,7 @@ button {
 
 .overview-layout {
     display: grid;
-    grid-template-columns: 1fr 300px;
+    grid-template-columns: minmax(0, 1fr) 300px;
     gap: 14px;
     align-items: start;
 }
@@ -644,19 +745,7 @@ button {
     gap: 14px;
 }
 
-.card-header-row {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-}
-
-.card-header-row .hz {
-    font-size: 11px;
-    color: var(--text-faint);
-    font-family: Consolas, monospace;
-}
-
-.live-card .axis-row {
+.axis-row {
     display: flex;
     align-items: center;
     gap: 10px;
@@ -666,136 +755,22 @@ button {
 .axis-label {
     width: 14px;
     font-size: 12px;
-    font-weight: 700;
+    font-weight: 600;
     color: var(--text-muted);
 }
 
 .axis-value {
     width: 34px;
     text-align: right;
-    font-family: Consolas, monospace;
-    font-size: 12.5px;
-    color: var(--text-muted);
-}
-
-.input-caption {
-    text-align: center;
-    color: var(--text-muted);
-    font-size: 12.5px;
-    padding: 6px 0 2px 0;
-}
-
-.status-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 14px 10px;
-}
-
-.status-cell .k {
+    font-family: var(--mono);
     font-size: 12px;
     color: var(--text-muted);
-    margin-bottom: 3px;
 }
-
-.status-cell .v {
-    font-size: 14px;
-    font-weight: 700;
-}
-
-.field-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 5px 0;
-}
-
-.field-row .label {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 13px;
-    color: var(--text);
-}
-
-.field-row .glyph {
-    font-family: "Segoe MDL2 Assets";
-    color: var(--text-faint);
-    font-size: 14px;
-}
-
-.stepper {
-    display: flex;
-    align-items: center;
-    background: var(--surface-2);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    overflow: hidden;
-}
-
-.stepper input {
-    width: 52px;
-    background: transparent;
-    border: none;
-    color: var(--text);
-    text-align: center;
-    font-size: 13px;
-    padding: 5px 0;
-}
-
-.stepper button {
-    background: transparent;
-    border: none;
-    color: var(--text-muted);
-    width: 22px;
-    height: 26px;
-    font-size: 10px;
-}
-
-.stepper button:hover {
-    background: var(--border);
-}
-
-/* ── Toggle switch ───────────────────────────────────────────── */
-
-.toggle {
-    position: relative;
-    width: 38px;
-    height: 22px;
-    border-radius: 999px;
-    background: var(--surface-2);
-    border: 1px solid var(--border);
-    flex-shrink: 0;
-    padding: 0;
-}
-
-.toggle .knob {
-    position: absolute;
-    top: 2px;
-    left: 2px;
-    width: 16px;
-    height: 16px;
-    border-radius: 50%;
-    background: var(--text-muted);
-    transition: left 0.12s ease, background 0.12s ease;
-}
-
-.toggle.on {
-    background: var(--accent);
-    border-color: var(--accent);
-}
-
-.toggle.on .knob {
-    left: 18px;
-    background: #ffffff;
-}
-
-/* ── Trigger bars / controller image ─────────────────────────── */
 
 .trigger-bar {
     flex: 1;
-    height: 10px;
+    height: 8px;
     background: var(--surface-2);
-    border: 1px solid var(--border);
     border-radius: 999px;
     position: relative;
     overflow: hidden;
@@ -806,6 +781,7 @@ button {
     top: 0;
     bottom: 0;
     left: 0;
+    border-radius: 999px;
     background: var(--accent);
     transition: width 0.05s linear;
 }
@@ -814,25 +790,19 @@ button {
     display: flex;
     justify-content: center;
     gap: 5px;
-    padding-top: 4px;
+    padding-top: 6px;
 }
 
 .led {
     width: 6px;
     height: 8px;
     border-radius: 2px;
-    background: var(--surface-2);
+    background: var(--surface-3);
 }
 
 .led.on {
     background: var(--success);
-}
-
-.controller-hint {
-    text-align: center;
-    color: var(--text-faint);
-    font-size: 12px;
-    padding: 6px 0 10px 0;
+    box-shadow: 0 0 6px color-mix(in srgb, var(--success) 60%, transparent);
 }
 
 .controller-canvas {
@@ -847,11 +817,230 @@ button {
     image-rendering: -webkit-optimize-contrast;
 }
 
+.input-caption {
+    text-align: center;
+    color: var(--text-muted);
+    font-size: 12.5px;
+    min-height: 18px;
+    padding: 4px 0 2px 0;
+}
+
+.field-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 36px;
+}
+
+.field-row + .field-row {
+    border-top: 1px solid var(--border);
+}
+
+.field-row .label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--text);
+}
+
+.field-row .value {
+    font-family: var(--mono);
+    font-size: 12.5px;
+    color: var(--text-muted);
+    white-space: nowrap;
+}
+
+.kv-list .field-row .value {
+    font-family: inherit;
+    font-weight: 600;
+    color: var(--text);
+}
+
+.stepper {
+    display: flex;
+    align-items: center;
+    background: var(--surface-2);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+}
+
+.stepper input {
+    width: 50px;
+    background: transparent;
+    border: none;
+    color: var(--text);
+    text-align: center;
+    font-family: var(--mono);
+    font-size: 12.5px;
+    padding: 0;
+    height: 26px;
+}
+
+.stepper button {
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    width: 24px;
+    height: 26px;
+    font-size: 14px;
+    line-height: 1;
+}
+
+.stepper button:hover {
+    background: var(--surface-3);
+    color: var(--text);
+}
+
+/* ── Toggle switch ───────────────────────────────────────────── */
+
+.toggle {
+    position: relative;
+    width: 38px;
+    height: 22px;
+    border-radius: 999px;
+    background: var(--surface-3);
+    border: 1px solid var(--border-strong);
+    flex-shrink: 0;
+    padding: 0;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.toggle .knob {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--text-muted);
+    transition: left 0.15s ease, background 0.15s ease;
+}
+
+.toggle.on {
+    background: var(--accent);
+    border-color: var(--accent);
+}
+
+.toggle.on .knob {
+    left: 18px;
+    background: #ffffff;
+}
+
+.toggle:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+
+/* ── Calibration tab ─────────────────────────────────────────── */
+
+.cal-card {
+    max-width: 560px;
+}
+
+.cal-footer {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 14px;
+}
+
+.cal-footer .hint {
+    color: var(--text-faint);
+    font-size: 12.5px;
+}
+
+/* ── Empty state ─────────────────────────────────────────────── */
+
+.empty-state {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding-bottom: 40px;
+}
+
+.empty-state .glyph {
+    font-size: 40px;
+    color: var(--text-faint);
+    margin-bottom: 16px;
+}
+
+.empty-state h2 {
+    font-size: 18px;
+    font-weight: 600;
+    margin: 0 0 6px 0;
+}
+
+.empty-state p {
+    color: var(--text-muted);
+    font-size: 13px;
+    line-height: 1.55;
+    max-width: 380px;
+    margin: 0 0 18px 0;
+}
+
 /* ── Settings page ───────────────────────────────────────────── */
 
 .settings-list {
-    max-width: 480px;
+    max-width: 560px;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 14px;
+}
+
+.setting-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 10px 0;
+}
+
+.setting-row + .setting-row {
+    border-top: 1px solid var(--border);
+}
+
+.setting-row .text {
+    min-width: 0;
+}
+
+.setting-row .title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13.5px;
+    font-weight: 500;
+}
+
+.setting-row .title .glyph {
+    color: var(--text-muted);
+}
+
+.setting-row .desc {
+    color: var(--text-muted);
+    font-size: 12.5px;
+    line-height: 1.5;
+    margin-top: 2px;
+}
+
+.about-links {
+    display: flex;
+    gap: 16px;
+    margin-top: 10px;
+    font-size: 13px;
+}
+
+.about-links a {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.about-links .glyph {
+    font-size: 11px;
 }

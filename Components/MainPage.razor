@@ -21,29 +21,34 @@
 
         <div class="sidebar-section">
             <span>Paired</span>
-            <button class="icon-btn" title="Pair new controller" @onclick="PairNew">&#xE710;</button>
+            <button class="icon-btn" title="Pair a new controller" @onclick="PairNew">&#xE710;</button>
         </div>
 
-        @if (Manager.Sessions.Count == 0)
-        {
-            <div class="empty-hint">
-                Hold SYNC on the controller and click +.
-            </div>
-        }
-        else
-        {
-            @foreach (var item in Manager.Sessions)
+        <div class="sidebar-list">
+            @if (Manager.Sessions.Count == 0)
             {
-                <button class="pad-item @(item.Profile.Address == SelectedAddress ? "selected" : "")"
-                        @onclick="() => Select(item.Profile.Address)">
-                    <span class="badge">P@(item.SlotIndex + 1)</span>
-                    <span class="info">
-                        <div class="name">@item.Profile.Nickname</div>
-                        <div class="status @StatusClass(item)">@StatusLabel(item)</div>
-                    </span>
-                </button>
+                <div class="empty-hint">
+                    Hold SYNC on the controller, then click +.
+                </div>
             }
-        }
+            else
+            {
+                @foreach (var item in Manager.Sessions)
+                {
+                    <button class="pad-item @(item.Profile.Address == SelectedAddress ? "selected" : "")"
+                            @onclick="() => Select(item.Profile.Address)">
+                        <span class="badge">P@(item.SlotIndex + 1)</span>
+                        <span class="info">
+                            <div class="name">@item.Profile.Nickname</div>
+                            <div class="status">
+                                <span class="dot @StatusClass(item)"></span>
+                                @StatusLabel(item)
+                            </div>
+                        </span>
+                    </button>
+                }
+            }
+        </div>
 
         <div class="sidebar-footer">
             <span class="glyph">&#xE702;</span> @FooterText
@@ -51,11 +56,26 @@
     </nav>
 
     <div class="main">
-        <div class="main-watermark"><img src="icon.png" alt="" /></div>
+        @if (Manager.Sessions.Count > 0)
+        {
+            <div class="main-watermark"><img src="icon.png" alt="" /></div>
+        }
         <div class="main-content">
+            @if (Manager.BluetoothStalled)
+            {
+                <div class="wake-banner">
+                    <span class="glyph">&#xE702;</span>
+                    <span class="text">
+                        @(_resettingBluetooth
+                            ? "Resetting Bluetooth..."
+                            : "Windows is not delivering Bluetooth signals, so controllers cannot be found.")
+                    </span>
+                    <button class="retry" disabled="@_resettingBluetooth" @onclick="ResetBluetooth">Reset Bluetooth</button>
+                </div>
+            }
             @if (ActivePage == Page.Controllers)
             {
-                <ControllersPage SelectedAddress="@SelectedAddress" />
+                <ControllersPage SelectedAddress="@SelectedAddress" OnPairRequested="PairNew" />
             }
             else if (ActivePage == Page.Settings)
             {
@@ -77,7 +97,12 @@
         get
         {
             int connected = Manager.Sessions.Count(s => s.Status == SessionStatus.Connected);
-            return connected > 0 ? $"{connected} connected" : "Adapter ready";
+            return connected switch
+            {
+                0 => Manager.BluetoothStalled ? "Bluetooth not responding" : "Scanning for controllers",
+                1 => "1 controller connected",
+                _ => $"{connected} controllers connected",
+            };
         }
     }
 
@@ -85,7 +110,7 @@
     {
         SessionStatus.Connected => "connected",
         SessionStatus.Connecting => "connecting",
-        _ => "",
+        _ => "asleep",
     };
 
     private static string StatusLabel(ControllerSession s) => s.Status switch
@@ -94,6 +119,23 @@
         SessionStatus.Connecting => "Connecting…",
         _ => "Asleep",
     };
+
+    private bool _resettingBluetooth;
+
+    private async Task ResetBluetooth()
+    {
+        _resettingBluetooth = true;
+        StateHasChanged();
+        try
+        {
+            await Manager.ResetBluetoothAsync();
+        }
+        finally
+        {
+            _resettingBluetooth = false;
+            StateHasChanged();
+        }
+    }
 
     private void Select(string address)
     {

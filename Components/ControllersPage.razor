@@ -8,8 +8,17 @@
         <div class="detail-header">
             <div class="detail-head-text">
                 <div class="detail-title-row">
-                    <span class="detail-title">@session.Profile.Nickname</span>
-                    <button class="icon-btn" title="Rename" @onclick="Rename">&#xE70F;</button>
+                    @if (_renaming)
+                    {
+                        <input class="rename-input" @ref="_renameInput" maxlength="32"
+                               @bind="_renameText" @bind:event="oninput"
+                               @onkeydown="OnRenameKey" @onblur="CommitRename" />
+                    }
+                    else
+                    {
+                        <span class="detail-title" title="@session.Profile.Nickname">@session.Profile.Nickname</span>
+                        <button class="icon-btn" title="Rename" @onclick="BeginRename">&#xE70F;</button>
+                    }
                 </div>
                 <div class="detail-sub">
                     <span class="pill @PillClass(session)">
@@ -27,14 +36,17 @@
                     </button>
                 }
                 <div class="menu-anchor">
-                    <button class="btn btn-square" title="More" @onclick="() => _menuOpen = !_menuOpen">&#xE712;</button>
+                    <button class="btn btn-square" title="More" @onclick="() => _menuOpen = !_menuOpen">
+                        <span class="glyph">&#xE712;</span>
+                    </button>
                     @if (_menuOpen)
                     {
                         <button class="menu-backdrop" @onclick="() => _menuOpen = false"></button>
                         <div class="menu">
-                            <button class="menu-item" @onclick="Rename">
+                            <button class="menu-item" @onclick="BeginRename">
                                 <span class="glyph">&#xE70F;</span> Rename
                             </button>
+                            <div class="menu-sep"></div>
                             <button class="menu-item danger" @onclick="Forget">
                                 <span class="glyph">&#xE74D;</span> Forget controller
                             </button>
@@ -55,9 +67,7 @@
             <div class="wake-banner">
                 <span class="glyph">&#xE7BA;</span>
                 <span class="text">
-                    @(session.Status == SessionStatus.Connecting
-                        ? session.StatusText
-                        : "Press any button on the controller to wake it")
+                    @session.StatusText
                 </span>
                 @if (session.Status == SessionStatus.Disconnected)
                 {
@@ -83,8 +93,16 @@
 else
 {
     <div class="detail">
-        <div class="empty-hint" style="padding-top:40px;">
-            Pair a controller to get started — it only has to be done once.
+        <div class="empty-state">
+            <span class="glyph">&#xE7FC;</span>
+            <h2>No controllers paired</h2>
+            <p>
+                Hold SYNC on the controller until the LEDs start sweeping, then pair it here.
+                GCPad remembers it from then on and reconnects automatically.
+            </p>
+            <button class="btn btn-accent" @onclick="OnPairRequested">
+                <span class="glyph">&#xE710;</span> Pair a controller
+            </button>
         </div>
     </div>
 }
@@ -93,9 +111,14 @@ else
     private enum Tab { Overview, Sticks, Triggers }
     private Tab _tab = Tab.Overview;
     private bool _menuOpen;
+    private bool _renaming;
+    private bool _focusRename;
+    private string _renameText = "";
+    private ElementReference _renameInput;
     private string? _lastAddress;
 
     [Parameter] public string? SelectedAddress { get; set; }
+    [Parameter] public EventCallback OnPairRequested { get; set; }
 
     [Inject] private IDialogHost DialogHost { get; set; } = default!;
 
@@ -111,6 +134,16 @@ else
             _lastAddress = Selected?.Profile.Address;
             _tab = Tab.Overview;
             _menuOpen = false;
+            _renaming = false;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusRename)
+        {
+            _focusRename = false;
+            await _renameInput.FocusAsync();
         }
     }
 
@@ -128,7 +161,8 @@ else
     private static string PillClass(ControllerSession s) => s.Status switch
     {
         SessionStatus.Connected => "pill-success",
-        _ => "pill-warning",
+        SessionStatus.Connecting => "pill-warning",
+        _ => "pill-muted",
     };
 
     private static string PillLabel(ControllerSession s) => s.Status switch
@@ -138,19 +172,41 @@ else
         _ => "Asleep",
     };
 
-    private void Connect()
+    private async Task Connect()
     {
-        if (Selected is { } s)
-            _ = s.ConnectAsync(Windows.Devices.Bluetooth.BluetoothAddressType.Public);
+        if (Selected is not { } session)
+            return;
+
+        bool connected = await Manager.ConnectAsync(session);
+        if (!connected && session.StatusText.Contains("reachable", StringComparison.OrdinalIgnoreCase))
+            await DialogHost.ShowPairWizardAsync(session);
     }
 
-    private void Rename()
+    private void BeginRename()
     {
         _menuOpen = false;
         if (Selected is not { } s)
             return;
-        string? name = DialogHost.PromptRename(s.Profile.Nickname);
-        if (!string.IsNullOrWhiteSpace(name))
+        _renameText = s.Profile.Nickname;
+        _renaming = true;
+        _focusRename = true;
+    }
+
+    private void OnRenameKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+            CommitRename();
+        else if (e.Key == "Escape")
+            _renaming = false;
+    }
+
+    private void CommitRename()
+    {
+        if (!_renaming)
+            return;
+        _renaming = false;
+        string name = _renameText.Trim();
+        if (Selected is { } s && name.Length > 0 && name != s.Profile.Nickname)
             Manager.Rename(s, name);
     }
 
