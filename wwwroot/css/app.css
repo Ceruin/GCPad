@@ -970,6 +970,12 @@ a:hover {
     margin-bottom: 16px;
 }
 
+.empty-state .btn .glyph {
+    font-size: 13px;
+    color: inherit;
+    margin-bottom: 0;
+}
+
 .empty-state h2 {
     font-size: 18px;
     font-weight: 600;

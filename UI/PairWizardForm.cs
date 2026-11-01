@@ -70,6 +70,9 @@ public sealed class PairWizardForm : Form
         _deviceList.Columns.Add("Address", 150);
         _deviceList.Columns.Add("Signal", 65);
         _deviceList.Columns.Add("Nintendo", 70);
+        // Device column absorbs the leftover width so no blank column shows on the right.
+        _deviceList.Resize += (_, _) =>
+            _deviceList.Columns[0].Width = Math.Max(150, _deviceList.ClientSize.Width - 285);
         _deviceList.SelectedIndexChanged += (_, _) => UpdateButtons();
         _deviceList.DoubleClick += async (_, _) => { if (_phase == WizardPhase.Search) await PairSelectedAsync(); };
 
