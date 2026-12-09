@@ -1,0 +1,10 @@
+{"title":"GCPad v0.4.0 - noise filter, offline connect, juice","project":"GCPad","date":"2026-12-09",
+"items":[
+{"name":"Noise filter: controllers-only default, removed fallback that re-showed hidden devices","commit":"main merge"},
+{"name":"Offline BLE connect: GattSession MaintainConnection, 4x discovery retries with timeouts, 4 s reconnect cooldown","commit":"79c0f41"},
+{"name":"Settings: Pair without internet (registry, admin prompt), Reset Bluetooth, Animations toggle","commit":"main merge"},
+{"name":"Juice: connect pop + ring, LED pop, full-trigger flash, page/banner rise, pairing check mark","commit":"main merge"},
+{"name":"Release v0.4.0 published","commit":"https://github.com/Ceruin/GCPad/releases/tag/v0.4.0"}],
+"checks":[{"name":"dotnet build Release","result":"PASS"},{"name":"Published exe --render-form blazor smoke","result":"PASS"}],
+"notVerified":["Physical controller pairing online/offline","Whether Windows' metadata lookup is the real offline cause","Pair dialog visuals"],
+"tryNext":["Open Pair New: only the controller should list","Pair with Wi-Fi off; if it fails, Settings > Bluetooth > Pair without internet, retry","Toggle Settings > Interface > Animations off/on"]}
