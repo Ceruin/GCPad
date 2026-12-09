@@ -2,7 +2,7 @@
 @implements IDisposable
 @inject ControllerManager Manager
 
-<div class="shell">
+<div class="shell @(Manager.UiAnimations ? "" : "no-motion")">
     <nav class="sidebar">
         <div class="sidebar-brand">
             <img src="icon.png" alt="GCPad" />
@@ -35,7 +35,7 @@
             {
                 @foreach (var item in Manager.Sessions)
                 {
-                    <button class="pad-item @(item.Profile.Address == SelectedAddress ? "selected" : "")"
+                    <button class="pad-item @StatusClass(item) @(item.Profile.Address == SelectedAddress ? "selected" : "")"
                             @onclick="() => Select(item.Profile.Address)">
                         <span class="badge">P@(item.SlotIndex + 1)</span>
                         <span class="info">

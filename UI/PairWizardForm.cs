@@ -4,37 +4,34 @@ using GCPad.UI.Controls;
 namespace GCPad.UI;
 
 /// <summary>
-/// Two-step pairing wizard.
+/// Pairing dialog: hold SYNC and pick the controller.
 ///
-/// Step 1 (baseline, offered when the ignore list is empty): scan the room
-/// while the controller stays asleep, then ignore everything found — the
-/// neighborhood's earbuds and TVs never clutter a controller search again.
-/// The list persists in config.json.
-///
-/// Step 2 (search): hold SYNC and pick the controller. Ignored devices are
-/// hidden (toggleable), Nintendo devices sort first, and pairing a device
-/// always removes it from the ignore list.
+/// By default only Nintendo devices are listed (manufacturer data or name), which
+/// filters the room's phones, earbuds and TVs even when they rotate their random
+/// addresses. "Show all devices" lists everything else that is not on the saved
+/// hide list; "Hide these" adds the current non-Nintendo rows to that list.
 /// </summary>
 public sealed class PairWizardForm : Form
 {
-    private enum WizardPhase { Baseline, Search }
+    private const int RecentSeconds = 12;
+    private const int NewRowHighlightMs = 1500;
 
     private readonly ControllerManager _manager;
     private readonly ControllerSession? _existingSession;
-    private readonly Label _instructions;
     private readonly ListView _deviceList;
     private readonly PillButton _pairButton;
-    private readonly PillButton _ignoreAllButton;
-    private readonly PillButton _skipButton;
-    private readonly PillButton _rescanNoiseButton;
-    private readonly PillButton _clearIgnoredButton;
-    private readonly CheckBox _showIgnoredCheck;
+    private readonly PillButton _hideListedButton;
+    private readonly PillButton _clearHiddenButton;
+    private readonly CheckBox _showAllCheck;
     private readonly Label _statusLabel;
     private readonly Panel _pairingPanel;
     private readonly Label _pairingTitle;
+    private readonly Label _pairingHint;
+    private readonly Spinner _spinner;
     private readonly System.Windows.Forms.Timer _refreshTimer;
-
-    private WizardPhase _phase;
+    private readonly DateTime _openedUtc = DateTime.UtcNow;
+    private readonly Dictionary<ulong, DateTime> _firstListedUtc = new();
+    private bool _autoSelected;
 
     public ControllerSession? PairedSession { get; private set; }
 
@@ -50,13 +47,37 @@ public sealed class PairWizardForm : Form
         MinimizeBox = false;
         MaximizeBox = false;
 
-        _instructions = new Label
+        var instructions = new Label
         {
             Dock = DockStyle.Top,
-            Height = 84,
-            Padding = new Padding(12, 8, 12, 0),
+            Height = 64,
+            Padding = new Padding(14, 12, 14, 0),
             UseMnemonic = false,
+            Text = existingSession == null
+                ? "Hold SYNC (next to USB-C) until the player LEDs sweep.\nYour controller appears below - select it and click Pair."
+                : "Hold SYNC until the LEDs sweep, then select the controller\nto reconnect it to the saved profile and calibration.",
         };
+
+        var filterBar = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            Height = 46,
+            Padding = new Padding(10, 6, 10, 4),
+            WrapContents = false,
+        };
+        _showAllCheck = new CheckBox { Text = "Show all devices", AutoSize = true, Margin = new Padding(4, 9, 16, 0) };
+        _showAllCheck.CheckedChanged += (_, _) => RefreshDevices();
+        _hideListedButton = new PillButton { Text = "Hide these", Width = 120, IconGlyph = "", Margin = new Padding(0, 0, 8, 0) };
+        _hideListedButton.Click += (_, _) => HideListedDevices();
+        _clearHiddenButton = new PillButton { Text = "Unhide all", Width = 140, IconGlyph = "", Margin = new Padding(0) };
+        _clearHiddenButton.Click += (_, _) =>
+        {
+            _manager.ClearIgnoredDevices();
+            RefreshDevices();
+        };
+        filterBar.Controls.Add(_showAllCheck);
+        filterBar.Controls.Add(_hideListedButton);
+        filterBar.Controls.Add(_clearHiddenButton);
 
         _deviceList = new ListView
         {
@@ -68,20 +89,40 @@ public sealed class PairWizardForm : Form
         };
         _deviceList.Columns.Add("Device", 250);
         _deviceList.Columns.Add("Address", 150);
-        _deviceList.Columns.Add("Signal", 65);
-        _deviceList.Columns.Add("Nintendo", 70);
+        _deviceList.Columns.Add("Signal", 80);
+        _deviceList.Columns.Add("Type", 85);
         // Device column absorbs the leftover width so no blank column shows on the right.
         _deviceList.Resize += (_, _) =>
-            _deviceList.Columns[0].Width = Math.Max(150, _deviceList.ClientSize.Width - 285);
+            _deviceList.Columns[0].Width = Math.Max(150, _deviceList.ClientSize.Width - 315);
         _deviceList.SelectedIndexChanged += (_, _) => UpdateButtons();
-        _deviceList.DoubleClick += async (_, _) => { if (_phase == WizardPhase.Search) await PairSelectedAsync(); };
+        _deviceList.DoubleClick += async (_, _) => await PairSelectedAsync();
+
+        // Right-click any device to hide / unhide it individually.
+        var contextMenu = new ContextMenuStrip();
+        contextMenu.Opening += (_, e) =>
+        {
+            contextMenu.Items.Clear();
+            if (_deviceList.SelectedItems.Count == 0)
+            {
+                e.Cancel = true;
+                return;
+            }
+            ulong address = (ulong)_deviceList.SelectedItems[0].Tag!;
+            if (_manager.IsIgnored(address))
+                contextMenu.Items.Add("Unhide this device", null,
+                    (_, _) => { _manager.UnignoreDevice(address); RefreshDevices(); });
+            else
+                contextMenu.Items.Add("Hide this device", null,
+                    (_, _) => { _manager.IgnoreDevices(new[] { address }); RefreshDevices(); });
+        };
+        _deviceList.ContextMenuStrip = contextMenu;
 
         _statusLabel = new Label
         {
             Dock = DockStyle.Bottom,
-            Height = 26,
+            Height = 28,
             TextAlign = ContentAlignment.MiddleLeft,
-            Padding = new Padding(12, 0, 0, 0),
+            Padding = new Padding(14, 0, 0, 0),
         };
 
         var buttonPanel = new FlowLayoutPanel
@@ -95,53 +136,13 @@ public sealed class PairWizardForm : Form
         _pairButton = new PillButton
         {
             Text = existingSession == null ? "Pair" : "Reconnect",
-            Width = 106,
+            Width = 120,
             Enabled = false,
             IsAccent = true,
         };
         _pairButton.Click += async (_, _) => await PairSelectedAsync();
-        _ignoreAllButton = new PillButton { Text = "Ignore All", Width = 140, IsAccent = true, IconGlyph = "" };
-        _ignoreAllButton.Click += (_, _) => IgnoreAllAndContinue();
-        _skipButton = new PillButton { Text = "Skip", Width = 86 };
-        _skipButton.Click += (_, _) => SetPhase(WizardPhase.Search);
-        _rescanNoiseButton = new PillButton { Text = "Re-filter noise", Width = 150, IconGlyph = "" };
-        _rescanNoiseButton.Click += (_, _) => SetPhase(WizardPhase.Baseline);
-        _clearIgnoredButton = new PillButton { Text = "Clear Ignored", Width = 140, IconGlyph = "" };
-        _clearIgnoredButton.Click += (_, _) =>
-        {
-            _manager.ClearIgnoredDevices();
-            RefreshDevices();
-        };
-        _showIgnoredCheck = new CheckBox { AutoSize = true, Padding = new Padding(0, 8, 12, 0) };
-        _showIgnoredCheck.CheckedChanged += (_, _) => RefreshDevices();
-
         buttonPanel.Controls.Add(cancelButton);
         buttonPanel.Controls.Add(_pairButton);
-        buttonPanel.Controls.Add(_ignoreAllButton);
-        buttonPanel.Controls.Add(_skipButton);
-        buttonPanel.Controls.Add(_rescanNoiseButton);
-        buttonPanel.Controls.Add(_clearIgnoredButton);
-        buttonPanel.Controls.Add(_showIgnoredCheck);
-
-        // Right-click any device to ignore / unignore it individually.
-        var contextMenu = new ContextMenuStrip();
-        contextMenu.Opening += (_, e) =>
-        {
-            contextMenu.Items.Clear();
-            if (_deviceList.SelectedItems.Count == 0)
-            {
-                e.Cancel = true;
-                return;
-            }
-            ulong address = (ulong)_deviceList.SelectedItems[0].Tag!;
-            if (_manager.IsIgnored(address))
-                contextMenu.Items.Add("Unignore this device", null,
-                    (_, _) => { _manager.UnignoreDevice(address); RefreshDevices(); });
-            else
-                contextMenu.Items.Add("Ignore this device", null,
-                    (_, _) => { _manager.IgnoreDevices(new[] { address }); RefreshDevices(); });
-        };
-        _deviceList.ContextMenuStrip = contextMenu;
 
         // Pairing-in-progress screen (replaces the device list while connecting;
         // disabling the ListView instead would repaint it system-white in dark mode).
@@ -152,12 +153,12 @@ public sealed class PairWizardForm : Form
             ColumnCount = 1,
             RowCount = 5,
         };
-        pairingLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 38)); // top spacer
-        pairingLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));    // spinner
-        pairingLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));    // title
-        pairingLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));    // hint
-        pairingLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 62)); // bottom spacer
-        var spinner = new Spinner { Size = new Size(56, 56), Anchor = AnchorStyles.None, Margin = new Padding(0, 0, 0, 14) };
+        pairingLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 38));
+        pairingLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        pairingLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        pairingLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        pairingLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 62));
+        _spinner = new Spinner { Size = new Size(56, 56), Anchor = AnchorStyles.None, Margin = new Padding(0, 0, 0, 14) };
         _pairingTitle = new Label
         {
             AutoSize = true,
@@ -165,166 +166,147 @@ public sealed class PairWizardForm : Form
             Font = new Font("Segoe UI Semibold", 12.5f, FontStyle.Bold),
             Margin = new Padding(0, 0, 0, 6),
         };
-        var pairingHint = new Label
-        {
-            AutoSize = true,
-            Anchor = AnchorStyles.None,
-            Text = "Keep holding SYNC until the player LEDs stop sweeping…",
-        };
-        pairingLayout.Controls.Add(spinner, 0, 1);
+        _pairingHint = new Label { AutoSize = true, Anchor = AnchorStyles.None };
+        pairingLayout.Controls.Add(_spinner, 0, 1);
         pairingLayout.Controls.Add(_pairingTitle, 0, 2);
-        pairingLayout.Controls.Add(pairingHint, 0, 3);
+        pairingLayout.Controls.Add(_pairingHint, 0, 3);
         _pairingPanel.Controls.Add(pairingLayout);
 
         Controls.Add(_pairingPanel);
         Controls.Add(_deviceList);
-        Controls.Add(_instructions);
+        Controls.Add(filterBar);
+        Controls.Add(instructions);
         Controls.Add(buttonPanel);
         Controls.Add(_statusLabel);
         CancelButton = cancelButton;
 
         Theme.Apply(this);
         _statusLabel.ForeColor = Theme.TextMuted;
+        _pairingHint.ForeColor = Theme.TextMuted;
 
-        // Rebinding skips the noise filter and shows devices hidden by earlier scans.
-        _showIgnoredCheck.Checked = existingSession != null;
-        SetPhase(existingSession != null || _manager.IgnoredDeviceCount > 0
-            ? WizardPhase.Search
-            : WizardPhase.Baseline);
-
-        _refreshTimer = new System.Windows.Forms.Timer { Interval = 750 };
+        RefreshDevices();
+        _refreshTimer = new System.Windows.Forms.Timer { Interval = 500 };
         _refreshTimer.Tick += (_, _) => RefreshDevices();
         _refreshTimer.Start();
     }
 
-    private void SetPhase(WizardPhase phase)
+    private bool ShowAll => _showAllCheck.Checked;
+
+    private List<DiscoveredDevice> VisibleDevices()
     {
-        _phase = phase;
-        bool baseline = phase == WizardPhase.Baseline;
+        HashSet<ulong> otherKnownAddresses = _manager.Sessions
+            .Where(session => session != _existingSession)
+            .Select(session => session.Profile.AddressValue())
+            .ToHashSet();
 
-        _instructions.Text = baseline
-            ? "Step 1 of 2 — hide Bluetooth noise (optional)\n\n" +
-              "Leave the controller asleep, then click Ignore All.\n" +
-              "Future searches will hide everything listed below."
-            : _existingSession != null
-                ? "Hold SYNC until the LEDs sweep, then select the controller\n" +
-                  "to reconnect it to the saved profile and calibration."
-                : "Step 2 of 2 — find your controller\n\n" +
-                  "Hold SYNC (next to USB-C) until the LEDs sweep,\n" +
-                  "then select the controller and click Pair.";
-
-        _ignoreAllButton.Visible = baseline;
-        _skipButton.Visible = baseline;
-        _pairButton.Visible = !baseline;
-        _rescanNoiseButton.Visible = !baseline;
-        _clearIgnoredButton.Visible = !baseline;
-        _showIgnoredCheck.Visible = !baseline;
-
-        RefreshDevices();
+        return _manager.Scanner.Snapshot()
+            .Where(d => (DateTime.UtcNow - d.LastSeen).TotalSeconds < RecentSeconds)
+            .Where(d => !otherKnownAddresses.Contains(d.Address))
+            .Where(d => d.IsNintendo || (ShowAll && !_manager.IsIgnored(d.Address)))
+            .OrderBy(d => d.IsNintendo ? 0 : 1)
+            .ThenByDescending(d => d.Rssi)
+            .Take(40)
+            .ToList();
     }
 
     private void RefreshDevices()
     {
         _manager.Scanner.Start();
-        List<DiscoveredDevice> devices = _manager.Scanner.Snapshot();
-        if (_existingSession != null)
-        {
-            HashSet<ulong> otherKnownAddresses = _manager.Sessions
-                .Where(session => session != _existingSession)
-                .Select(session => session.Profile.AddressValue())
-                .ToHashSet();
-            devices = devices.Where(device => !otherKnownAddresses.Contains(device.Address)).ToList();
-        }
-
-        bool showingIgnoredFallback = false;
-        if (_phase == WizardPhase.Search)
-        {
-            List<DiscoveredDevice> recentDevices = devices
-                .Where(d => (DateTime.UtcNow - d.LastSeen).TotalSeconds < 12)
-                .ToList();
-            devices = _showIgnoredCheck.Checked
-                ? recentDevices
-                : recentDevices.Where(device => !_manager.IsIgnored(device.Address)).ToList();
-            if (devices.Count == 0 && recentDevices.Count > 0)
-            {
-                devices = recentDevices;
-                showingIgnoredFallback = true;
-            }
-        }
-
-        devices = devices
-            .OrderBy(d => d.IsNintendo ? 0 : 1)
-            .ThenByDescending(d => d.Rssi)
-            .Take(40)
-            .ToList();
+        List<DiscoveredDevice> devices = VisibleDevices();
+        DateTime now = DateTime.UtcNow;
+        bool animate = _manager.UiAnimations;
 
         ulong? selected = _deviceList.SelectedItems.Count > 0
             ? (ulong)_deviceList.SelectedItems[0].Tag!
             : null;
 
+        // The first controller to show up is almost always the one being paired.
+        DiscoveredDevice? firstController = devices.FirstOrDefault(d => d.IsNintendo);
+        if (selected is null && !_autoSelected && firstController != null)
+        {
+            selected = firstController.Address;
+            _autoSelected = true;
+        }
+
         _deviceList.BeginUpdate();
         _deviceList.Items.Clear();
         foreach (var device in devices)
         {
-            bool ignored = _manager.IsIgnored(device.Address);
-            var item = new ListViewItem(string.IsNullOrEmpty(device.Name) ? "(no name)" : device.Name)
+            if (!_firstListedUtc.ContainsKey(device.Address))
+                _firstListedUtc[device.Address] = now;
+
+            var item = new ListViewItem(string.IsNullOrEmpty(device.Name) ? "Unnamed device" : device.Name)
             {
                 Tag = device.Address,
             };
             item.SubItems.Add(Models.ControllerProfile.FormatAddress(device.Address));
-            item.SubItems.Add($"{device.Rssi} dBm");
-            item.SubItems.Add(device.IsNintendo ? "✔" : "");
+            item.SubItems.Add(SignalBars(device.Rssi));
+            item.SubItems.Add(device.IsNintendo ? "Controller" : "");
             if (device.IsNintendo)
+            {
                 item.Font = new Font(_deviceList.Font, FontStyle.Bold);
-            if (ignored)
+                bool justFound = (now - _firstListedUtc[device.Address]).TotalMilliseconds < NewRowHighlightMs;
+                if (animate && justFound)
+                    item.BackColor = Blend(Theme.Accent, _deviceList.BackColor, 0.35f);
+            }
+            else
+            {
                 item.ForeColor = Theme.TextMuted;
+            }
             if (device.Address == selected)
                 item.Selected = true;
             _deviceList.Items.Add(item);
         }
         _deviceList.EndUpdate();
 
-        _showIgnoredCheck.Text = $"Show ignored ({_manager.IgnoredDeviceCount})";
-        _clearIgnoredButton.Enabled = _manager.IgnoredDeviceCount > 0;
-        _statusLabel.Text = _phase == WizardPhase.Baseline
-            ? devices.Count == 0
-                ? "Listening for nearby devices…"
-                : $"{devices.Count} nearby device(s) will be ignored."
-            : showingIgnoredFallback
-                ? "No new devices found; showing previously ignored devices."
-            : devices.Count == 0
-                ? "Scanning… hold SYNC on the controller."
-                : $"Scanning… {devices.Count} device(s) in range.";
+        int hiddenCount = _manager.IgnoredDeviceCount;
+        _hideListedButton.Visible = ShowAll;
+        _hideListedButton.Enabled = devices.Any(d => !d.IsNintendo);
+        _clearHiddenButton.Visible = hiddenCount > 0;
+        _clearHiddenButton.Text = $"Unhide all ({hiddenCount})";
+
+        int controllers = devices.Count(d => d.IsNintendo);
+        bool waitedAWhile = (now - _openedUtc).TotalSeconds > 10;
+        _statusLabel.ForeColor = controllers > 0 ? Theme.Success : Theme.TextMuted;
+        _statusLabel.Text = controllers > 0
+            ? controllers == 1 ? "Controller found - click Pair." : $"{controllers} controllers found - pick yours and click Pair."
+            : !ShowAll && waitedAWhile
+                ? "No controller yet. Keep holding SYNC, or tick Show all devices if yours is not listed."
+                : "Searching... hold SYNC on the controller.";
         UpdateButtons();
     }
 
-    private void UpdateButtons()
+    private static string SignalBars(short rssi)
     {
-        _pairButton.Enabled = _phase == WizardPhase.Search && _deviceList.SelectedItems.Count > 0;
-        _ignoreAllButton.Enabled = _deviceList.Items.Count > 0;
+        int bars = rssi >= -60 ? 4 : rssi >= -70 ? 3 : rssi >= -80 ? 2 : 1;
+        return new string('▮', bars) + new string('▯', 4 - bars);
     }
 
-    private void IgnoreAllAndContinue()
-    {
-        var knownAddresses = _manager.Sessions
-            .Select(s => s.Profile.AddressValue())
-            .ToHashSet();
+    private static Color Blend(Color a, Color b, float amountOfA)
+        => Color.FromArgb(
+            (int)(a.R * amountOfA + b.R * (1 - amountOfA)),
+            (int)(a.G * amountOfA + b.G * (1 - amountOfA)),
+            (int)(a.B * amountOfA + b.B * (1 - amountOfA)));
 
-        // Everything seen so far except known controllers — and never Nintendo
-        // devices, in case the controller is already awake.
-        var toIgnore = _manager.Scanner.Snapshot()
-            .Where(d => !knownAddresses.Contains(d.Address))
+    private void UpdateButtons()
+    {
+        _pairButton.Enabled = _deviceList.SelectedItems.Count > 0 && !_pairingPanel.Visible;
+    }
+
+    private void HideListedDevices()
+    {
+        // Nintendo devices are never hidden, in case the controller is already awake.
+        var toHide = VisibleDevices()
             .Where(d => !d.IsNintendo)
             .Select(d => d.Address)
             .ToList();
-
-        _manager.IgnoreDevices(toIgnore);
-        SetPhase(WizardPhase.Search);
+        _manager.IgnoreDevices(toHide);
+        RefreshDevices();
     }
 
     private async Task PairSelectedAsync()
     {
-        if (_deviceList.SelectedItems.Count == 0)
+        if (_deviceList.SelectedItems.Count == 0 || _pairingPanel.Visible)
             return;
         ulong address = (ulong)_deviceList.SelectedItems[0].Tag!;
         var device = _manager.Scanner.Snapshot().FirstOrDefault(d => d.Address == address);
@@ -345,15 +327,29 @@ public sealed class PairWizardForm : Form
 
         if (PairedSession != null)
         {
+            await ShowPairedAsync();
             DialogResult = DialogResult.OK;
             Close();
         }
         else
         {
             SetPairingInProgress(false, null);
-            _statusLabel.Text = "Pairing failed — keep holding SYNC until the LEDs sweep, then try again.";
+            _statusLabel.ForeColor = Theme.Danger;
+            _statusLabel.Text = "Pairing failed - keep holding SYNC until the LEDs sweep, then try again.";
             _refreshTimer.Start();
         }
+    }
+
+    /// <summary>A short success beat so the dialog does not just vanish.</summary>
+    private async Task ShowPairedAsync()
+    {
+        if (!_manager.UiAnimations)
+            return;
+        _spinner.ShowDone();
+        _pairingTitle.ForeColor = Theme.Success;
+        _pairingTitle.Text = "Paired!";
+        _pairingHint.Text = "Your controller is ready as an Xbox 360 pad.";
+        await Task.Delay(650);
     }
 
     /// <summary>Swaps the device list for the spinner screen while connecting.</summary>
@@ -362,15 +358,17 @@ public sealed class PairWizardForm : Form
         if (pairing)
         {
             string name = string.IsNullOrEmpty(deviceName) ? "controller" : deviceName!;
-            _pairingTitle.Text = $"Pairing with {name}…";
+            _pairingTitle.ForeColor = Theme.Text;
+            _pairingTitle.Text = $"Pairing with {name}...";
+            _pairingHint.Text = "Keep holding SYNC until the player LEDs stop sweeping...";
             _statusLabel.Text = "";
         }
         _deviceList.Visible = !pairing;
         _pairingPanel.Visible = pairing;
-        _pairButton.Enabled = !pairing && _deviceList.SelectedItems.Count > 0;
-        _rescanNoiseButton.Enabled = !pairing;
-        _clearIgnoredButton.Enabled = !pairing && _manager.IgnoredDeviceCount > 0;
-        _showIgnoredCheck.Enabled = !pairing;
+        _showAllCheck.Enabled = !pairing;
+        _hideListedButton.Enabled = !pairing;
+        _clearHiddenButton.Enabled = !pairing;
+        UpdateButtons();
     }
 
     protected override void OnFormClosed(FormClosedEventArgs e)
@@ -379,11 +377,13 @@ public sealed class PairWizardForm : Form
         base.OnFormClosed(e);
     }
 
-    /// <summary>Rotating accent-colored arc — the pairing progress indicator.</summary>
+    /// <summary>Rotating accent arc while pairing; pops into a check mark on success.</summary>
     private sealed class Spinner : Control
     {
         private readonly System.Windows.Forms.Timer _timer;
         private float _angle;
+        private bool _done;
+        private int _doneFrames;
 
         public Spinner()
         {
@@ -392,10 +392,19 @@ public sealed class PairWizardForm : Form
             _timer = new System.Windows.Forms.Timer { Interval = 16 };
             _timer.Tick += (_, _) =>
             {
-                _angle = (_angle + 5f) % 360f;
+                if (_done)
+                    _doneFrames++;
+                else
+                    _angle = (_angle + 5f) % 360f;
                 Invalidate();
             };
             _timer.Start();
+        }
+
+        public void ShowDone()
+        {
+            _done = true;
+            _doneFrames = 0;
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -403,8 +412,29 @@ public sealed class PairWizardForm : Form
             var g = e.Graphics;
             g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
             g.Clear(Parent?.BackColor ?? Theme.Background);
-            using var pen = new Pen(Theme.Accent, 5) { StartCap = System.Drawing.Drawing2D.LineCap.Round, EndCap = System.Drawing.Drawing2D.LineCap.Round };
-            g.DrawArc(pen, 5, 5, Width - 10, Height - 10, _angle, 270);
+            if (!_done)
+            {
+                using var pen = new Pen(Theme.Accent, 5) { StartCap = System.Drawing.Drawing2D.LineCap.Round, EndCap = System.Drawing.Drawing2D.LineCap.Round };
+                g.DrawArc(pen, 5, 5, Width - 10, Height - 10, _angle, 270);
+                return;
+            }
+
+            // Ease-out-back pop: overshoots to ~110% then settles, over ~12 frames.
+            float t = Math.Min(1f, _doneFrames / 12f);
+            float c = 1.7f;
+            float scale = 1 + (c + 1) * MathF.Pow(t - 1, 3) + c * MathF.Pow(t - 1, 2);
+            float size = (Width - 10) * scale;
+            float x = (Width - size) / 2, y = (Height - size) / 2;
+            using var fill = new SolidBrush(Theme.Success);
+            g.FillEllipse(fill, x, y, size, size);
+            using var tick = new Pen(Color.White, 4.5f) { StartCap = System.Drawing.Drawing2D.LineCap.Round, EndCap = System.Drawing.Drawing2D.LineCap.Round, LineJoin = System.Drawing.Drawing2D.LineJoin.Round };
+            float cx = Width / 2f, cy = Height / 2f, s = size / 56f;
+            g.DrawLines(tick, new[]
+            {
+                new PointF(cx - 11 * s, cy + 1 * s),
+                new PointF(cx - 3 * s, cy + 9 * s),
+                new PointF(cx + 12 * s, cy - 8 * s),
+            });
         }
 
         protected override void Dispose(bool disposing)
