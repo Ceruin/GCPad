@@ -19,4 +19,7 @@ public sealed class AppConfig
 
     /// <summary>Start feeding the virtual Xbox 360 pad as soon as a controller connects.</summary>
     public bool AutoStartEmulation { get; set; } = true;
+
+    /// <summary>Small feedback animations (connect pop, pairing check mark, page fades).</summary>
+    public bool UiAnimations { get; set; } = true;
 }

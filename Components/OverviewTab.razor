@@ -18,12 +18,12 @@
 
         <div class="axis-row">
             <span class="axis-label">L</span>
-            <div class="trigger-bar"><div class="fill" style="width:@(LeftPercent)%"></div></div>
+            <div class="trigger-bar"><div class="fill @(LeftPercent >= 99 ? "full" : "")" style="width:@(LeftPercent)%"></div></div>
             <span class="axis-value">@FormatTrigger(LeftPercent)</span>
         </div>
         <div class="axis-row">
             <span class="axis-label">R</span>
-            <div class="trigger-bar"><div class="fill" style="width:@(RightPercent)%"></div></div>
+            <div class="trigger-bar"><div class="fill @(RightPercent >= 99 ? "full" : "")" style="width:@(RightPercent)%"></div></div>
             <span class="axis-value">@FormatTrigger(RightPercent)</span>
         </div>
 

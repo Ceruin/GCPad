@@ -1,6 +1,7 @@
 @namespace GCPad.Blazor.Components
 @inject ConfigStore Store
 @inject AppUpdater Updater
+@inject ControllerManager Manager
 
 <div class="page-header">
     <div>
@@ -25,6 +26,42 @@
                 <div class="desc">Closing the window keeps GCPad running in the background. Exit from the tray icon instead.</div>
             </div>
             <ToggleSwitch Value="Store.Config.MinimizeToTray" ValueChanged="OnCloseToTrayChanged" />
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">Bluetooth</div>
+        <div class="setting-row">
+            <div class="text">
+                <div class="title"><span class="glyph">&#xE702;</span> Pair without internet</div>
+                <div class="desc">On first contact Windows looks up device info online. Offline, that lookup stalls and pairing can time out. This turns the lookup off for all devices (asks for admin once).</div>
+            </div>
+            @if (_offlinePairingOn)
+            {
+                <span class="pill pill-success"><span class="dot connected"></span> On</span>
+            }
+            else
+            {
+                <button class="btn" disabled="@_applyingOfflineFix" @onclick="EnableOfflinePairing">Turn on</button>
+            }
+        </div>
+        <div class="setting-row">
+            <div class="text">
+                <div class="title"><span class="glyph">&#xE72C;</span> Reset Bluetooth</div>
+                <div class="desc">Turns the Bluetooth radio off and on. Fixes a scan that finds nothing. Connected controllers drop and reconnect.</div>
+            </div>
+            <button class="btn" disabled="@_resettingBluetooth" @onclick="ResetBluetooth">@(_resettingBluetooth ? "Resetting..." : "Reset")</button>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">Interface</div>
+        <div class="setting-row">
+            <div class="text">
+                <div class="title"><span class="glyph">&#xE945;</span> Animations</div>
+                <div class="desc">Small feedback motion: connect pops, pairing check mark, page fades.</div>
+            </div>
+            <ToggleSwitch Value="Store.Config.UiAnimations" ValueChanged="OnAnimationsChanged" />
         </div>
     </div>
 
@@ -76,7 +113,70 @@
     private static string Version
         => typeof(SettingsPage).Assembly.GetName().Version?.ToString(3) ?? "";
 
-    protected override void OnInitialized() => _startupEnabled = DialogHost.IsStartupEnabled();
+    private const string DeviceMetadataKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Device Metadata";
+    private const string PreventMetadataValue = "PreventDeviceMetadataFromNetwork";
+    private bool _offlinePairingOn;
+    private bool _applyingOfflineFix;
+    private bool _resettingBluetooth;
+
+    protected override void OnInitialized()
+    {
+        _startupEnabled = DialogHost.IsStartupEnabled();
+        _offlinePairingOn = CheckOfflinePairing();
+    }
+
+    private static bool CheckOfflinePairing()
+    {
+        using Microsoft.Win32.RegistryKey? key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(DeviceMetadataKey);
+        return key?.GetValue(PreventMetadataValue) is int value && value == 1;
+    }
+
+    private async Task EnableOfflinePairing()
+    {
+        _applyingOfflineFix = true;
+        try
+        {
+            System.Diagnostics.ProcessStartInfo start = new("reg.exe",
+                $"add \"HKLM\\{DeviceMetadataKey}\" /v {PreventMetadataValue} /t REG_DWORD /d 1 /f")
+            {
+                UseShellExecute = true,
+                Verb = "runas",
+                WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden,
+            };
+            using System.Diagnostics.Process? process = System.Diagnostics.Process.Start(start);
+            if (process != null)
+                await process.WaitForExitAsync();
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            // The admin prompt was declined; the state below stays Off.
+        }
+        finally
+        {
+            _offlinePairingOn = CheckOfflinePairing();
+            _applyingOfflineFix = false;
+        }
+    }
+
+    private async Task ResetBluetooth()
+    {
+        _resettingBluetooth = true;
+        try
+        {
+            await Manager.ResetBluetoothAsync();
+        }
+        finally
+        {
+            _resettingBluetooth = false;
+        }
+    }
+
+    private void OnAnimationsChanged(bool value)
+    {
+        Store.Config.UiAnimations = value;
+        Store.Save();
+        Manager.NotifyChanged();
+    }
 
     private void OnStartupChanged(bool value)
     {

@@ -95,6 +95,11 @@ public sealed class ControllerManager : IDisposable
 
     // ── Pairing-wizard ignore list ───────────────────────────────────
 
+    public bool UiAnimations => _store.Config.UiAnimations;
+
+    /// <summary>Re-renders listeners after a setting that changes how the UI draws.</summary>
+    public void NotifyChanged() => Changed?.Invoke();
+
     public int IgnoredDeviceCount => _store.Config.IgnoredBleAddresses.Count;
 
     public bool IsIgnored(ulong address)

@@ -1167,3 +1167,98 @@ a:hover {
     height: 38px;
     padding: 0 22px;
 }
+
+/* -- Juice: short feedback motion, all off under .no-motion ---------- */
+
+.dot.connected,
+.led.on {
+    animation: pop 420ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.dot.connected {
+    position: relative;
+}
+
+/* One hard-edged ring that expands and fades when a controller connects. */
+.dot.connected::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    border: 2px solid var(--success);
+    animation: ring 620ms ease-out forwards;
+    pointer-events: none;
+}
+
+.pill-success,
+.pad-item.connected .badge {
+    animation: pop-small 380ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.pad-item.connected .badge {
+    color: var(--success);
+}
+
+.trigger-bar .fill.full {
+    background: var(--success);
+    animation: trigger-click 160ms ease-out;
+}
+
+.overview-layout,
+.cal-card,
+.settings-list,
+.empty-state {
+    animation: rise 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.wake-banner {
+    animation: slide-down 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes pop {
+    0% { transform: scale(0.4); }
+    60% { transform: scale(1.35); }
+    100% { transform: scale(1); }
+}
+
+@keyframes pop-small {
+    0% { transform: scale(0.85); }
+    60% { transform: scale(1.08); }
+    100% { transform: scale(1); }
+}
+
+@keyframes ring {
+    0% { transform: scale(1); opacity: 0.9; }
+    100% { transform: scale(3.2); opacity: 0; }
+}
+
+@keyframes trigger-click {
+    0% { transform: scaleY(1.6); }
+    100% { transform: scaleY(1); }
+}
+
+@keyframes rise {
+    0% { opacity: 0; transform: translateY(6px); }
+    100% { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes slide-down {
+    0% { opacity: 0; transform: translateY(-8px); }
+    100% { opacity: 1; transform: translateY(0); }
+}
+
+.no-motion *,
+.no-motion *::before,
+.no-motion *::after {
+    animation: none !important;
+    transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation: none !important;
+        transition: none !important;
+    }
+}
