@@ -17,7 +17,11 @@ namespace GCPad.Services;
 /// </summary>
 public sealed class GcBleController : IDisposable
 {
+    private const int DiscoveryAttempts = 4;
+    private static readonly TimeSpan DiscoveryTimeout = TimeSpan.FromSeconds(10);
+
     private BluetoothLEDevice? _device;
+    private GattSession? _gattSession;
     private GattCharacteristic? _handshakeChar;
     private GattCharacteristic? _cmdChar;
     private readonly List<GattCharacteristic> _subscribed = new();
@@ -65,10 +69,11 @@ public sealed class GcBleController : IDisposable
         _disconnectRaised = false;
 
         onStatus("Connecting…");
-        _device = await BluetoothLEDevice.FromBluetoothAddressAsync(address, addressType);
+        _device = await BluetoothLEDevice.FromBluetoothAddressAsync(address, addressType)
+            .AsTask().WaitAsync(DiscoveryTimeout);
         if (_device is null && addressType == BluetoothAddressType.Public)
             _device = await BluetoothLEDevice.FromBluetoothAddressAsync(
-                address, BluetoothAddressType.Random);
+                address, BluetoothAddressType.Random).AsTask().WaitAsync(DiscoveryTimeout);
         if (_device is null)
         {
             onStatus("Controller not reachable");
@@ -78,12 +83,11 @@ public sealed class GcBleController : IDisposable
         _device.ConnectionStatusChanged += OnConnectionStatusChanged;
         RequestLowLatencyConnection();
 
-        // Uncached forces real service discovery, which is what actually opens the link.
-        onStatus("Discovering services…");
-        var servicesResult = await _device.GetGattServicesAsync(BluetoothCacheMode.Uncached);
-        if (servicesResult.Status != GattCommunicationStatus.Success)
+        await KeepLinkOpenAsync();
+
+        GattDeviceServicesResult? servicesResult = await DiscoverServicesAsync(onStatus);
+        if (servicesResult is null)
         {
-            onStatus($"Service discovery failed ({servicesResult.Status})");
             Cleanup();
             return false;
         }
@@ -95,6 +99,8 @@ public sealed class GcBleController : IDisposable
         foreach (var service in servicesResult.Services)
         {
             var charsResult = await service.GetCharacteristicsAsync(BluetoothCacheMode.Uncached);
+            if (charsResult.Status != GattCommunicationStatus.Success)
+                charsResult = await service.GetCharacteristicsAsync(BluetoothCacheMode.Cached);
             if (charsResult.Status != GattCommunicationStatus.Success)
                 continue;
             var chars = charsResult.Characteristics.ToList();
@@ -191,6 +197,52 @@ public sealed class GcBleController : IDisposable
         return true;
     }
 
+    /// <summary>
+    /// Holds the link open while Windows finishes its own first-contact device setup.
+    /// Without it Windows can drop an unbonded link mid-discovery, which happens most
+    /// when the PC is offline and its online device-info lookup stalls.
+    /// </summary>
+    private async Task KeepLinkOpenAsync()
+    {
+        try
+        {
+            _gattSession = await GattSession.FromDeviceIdAsync(_device!.BluetoothDeviceId);
+            _gattSession.MaintainConnection = true;
+        }
+        catch (Exception)
+        {
+            _gattSession = null;
+        }
+    }
+
+    /// <summary>
+    /// The first uncached pass often comes back Unreachable while Windows is still
+    /// setting the device up; a later pass, falling back to the cache, succeeds.
+    /// </summary>
+    private async Task<GattDeviceServicesResult?> DiscoverServicesAsync(Action<string> onStatus)
+    {
+        GattCommunicationStatus lastStatus = GattCommunicationStatus.Unreachable;
+        for (int attempt = 1; attempt <= DiscoveryAttempts; attempt++)
+        {
+            onStatus(attempt == 1 ? "Discovering services…" : $"Discovering services… (try {attempt} of {DiscoveryAttempts})");
+            BluetoothCacheMode mode = attempt <= 2 ? BluetoothCacheMode.Uncached : BluetoothCacheMode.Cached;
+            try
+            {
+                var result = await _device!.GetGattServicesAsync(mode).AsTask().WaitAsync(DiscoveryTimeout);
+                if (result.Status == GattCommunicationStatus.Success && result.Services.Count > 0)
+                    return result;
+                lastStatus = result.Status;
+            }
+            catch (TimeoutException)
+            {
+                lastStatus = GattCommunicationStatus.Unreachable;
+            }
+            await Task.Delay(700);
+        }
+        onStatus($"Service discovery failed ({lastStatus}) - keep holding SYNC and try again");
+        return null;
+    }
+
     /// <summary>Sets the player-indicator LEDs (slot 0 = P1).</summary>
     public Task SetPlayerLedAsync(int slotIndex)
         => WriteCommandAsync(GcProtocol.BuildLedCommand(slotIndex));
@@ -283,6 +335,8 @@ public sealed class GcBleController : IDisposable
         _handshakeChar = null;
         _cmdChar = null;
         _connectionParamsRequest = null;
+        _gattSession?.Dispose();
+        _gattSession = null;
 
         if (_device != null)
         {

@@ -46,6 +46,8 @@ public sealed class ControllerSession : IDisposable
     public string StatusText { get; private set; } = "Press any button on the controller to wake it.";
     public int SlotIndex { get; set; }
 
+    public DateTime LastConnectAttemptUtc { get; private set; }
+
     /// <summary>Last decoded report, polled by the UI preview timer.</summary>
     public GcInputState LastState { get; private set; }
 
@@ -87,6 +89,7 @@ public sealed class ControllerSession : IDisposable
             return false;
         try
         {
+            LastConnectAttemptUtc = DateTime.UtcNow;
             SetStatus(SessionStatus.Connecting, "Connecting…");
             string connectionStatus = "Connection failed.";
             bool ok = await Ble.ConnectAsync(address, addressType, SlotIndex,

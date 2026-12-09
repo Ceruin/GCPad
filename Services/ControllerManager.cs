@@ -44,6 +44,10 @@ public sealed class ControllerManager : IDisposable
 
     private System.Threading.Timer? _healthTimer;
 
+    // A waking controller advertises many times a second; a failed attempt must
+    // not be retried on every single advertisement.
+    private static readonly TimeSpan ReconnectCooldown = TimeSpan.FromSeconds(4);
+
     /// <summary>True when Windows is delivering no Bluetooth advertisements at all.</summary>
     public bool BluetoothStalled => _scanner.IsStalled;
 
@@ -82,7 +86,8 @@ public sealed class ControllerManager : IDisposable
             match = _sessions.FirstOrDefault(s =>
                 s.Profile.AddressValue() == device.Address &&
                 s.Profile.AutoReconnect &&
-                s.Status == SessionStatus.Disconnected);
+                s.Status == SessionStatus.Disconnected &&
+                DateTime.UtcNow - s.LastConnectAttemptUtc > ReconnectCooldown);
         }
         if (match != null)
             _ = match.ConnectAsync(device.AddressType);
