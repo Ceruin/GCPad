@@ -103,6 +103,7 @@ internal static class Program
         using Form form = which switch
         {
             "blazor" => new BlazorMainForm(manager, store, startMinimized: false),
+            "pair" => new PairWizardForm(manager),
             _ => throw new ArgumentException($"Unknown form '{which}'"),
         };
         // DrawToBitmap alone skips layout for AutoSize/FlowLayoutPanel content —
