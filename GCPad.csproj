@@ -17,6 +17,8 @@
     <ApplicationIcon>Assets\gcpad.ico</ApplicationIcon>
     <!-- WFO5001: WinForms dark mode (SetColorMode) is marked experimental in .NET 10. -->
     <NoWarn>$(NoWarn);WFO5001</NoWarn>
+    <!-- Release zips and work reports hold .json/.html files the Razor SDK would ship as content. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);publish/**;docs/**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>

@@ -141,6 +141,7 @@ public sealed class BlazorMainForm : Form, IDialogHost
         File.WriteAllText(scriptPath, """
             param([int]$ProcessId, [string]$PayloadPath, [string]$StagingRoot, [string]$InstallPath, [string]$ExecutableName)
             $ErrorActionPreference = 'Stop'
+            Start-Transcript -Path (Join-Path $env:TEMP 'GCPad-update.log') -Force | Out-Null
             Wait-Process -Id $ProcessId -ErrorAction SilentlyContinue
 
             # Files stay locked for a while after exit (WebView2 helpers, antivirus scans).
