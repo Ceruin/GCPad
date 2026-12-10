@@ -86,7 +86,7 @@ public sealed class AppUpdater
     private static HttpClient CreateClient()
     {
         HttpClient client = new();
-        client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("GCPad", "0.4.0"));
+        client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("GCPad", "0.4.1"));
         client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
         return client;
     }

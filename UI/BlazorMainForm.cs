@@ -142,25 +142,45 @@ public sealed class BlazorMainForm : Form, IDialogHost
             param([int]$ProcessId, [string]$PayloadPath, [string]$StagingRoot, [string]$InstallPath, [string]$ExecutableName)
             $ErrorActionPreference = 'Stop'
             Wait-Process -Id $ProcessId -ErrorAction SilentlyContinue
-            $backupPath = "$InstallPath.backup-$([guid]::NewGuid().ToString('N'))"
-            $newInstallCreated = $false
+
+            # Files stay locked for a few seconds after exit (WebView2 helpers, antivirus).
+            function Invoke-WithRetry([scriptblock]$Action) {
+                for ($attempt = 1; ; $attempt++) {
+                    try { & $Action; return }
+                    catch { if ($attempt -ge 40) { throw }; Start-Sleep -Milliseconds 500 }
+                }
+            }
+
+            # Swap the folder's contents, not the folder itself: an open Explorer window
+            # or any process using the folder as its working directory blocks a folder move.
+            $backupPath = Join-Path $StagingRoot 'previous'
+            New-Item -ItemType Directory -Force -Path $backupPath | Out-Null
+            $movedOut = @()
+            $movedIn = @()
             try {
-                Move-Item -LiteralPath $InstallPath -Destination $backupPath
-                Move-Item -LiteralPath $PayloadPath -Destination $InstallPath
-                $newInstallCreated = $true
+                # WebView2 keeps its browser profile beside the exe; that is user data, not app files.
+                foreach ($item in Get-ChildItem -LiteralPath $InstallPath -Force | Where-Object { $_.Name -notlike '*.WebView2' }) {
+                    Invoke-WithRetry { Move-Item -LiteralPath $item.FullName -Destination $backupPath }
+                    $movedOut += $item.Name
+                }
+                foreach ($item in Get-ChildItem -LiteralPath $PayloadPath -Force) {
+                    Invoke-WithRetry { Move-Item -LiteralPath $item.FullName -Destination $InstallPath }
+                    $movedIn += $item.Name
+                }
                 Start-Process -FilePath (Join-Path $InstallPath $ExecutableName) -WorkingDirectory $InstallPath
-                try { Remove-Item -LiteralPath $backupPath -Recurse -Force } catch { }
                 try { Remove-Item -LiteralPath $StagingRoot -Recurse -Force } catch { }
             }
             catch {
-                if ($newInstallCreated -and (Test-Path -LiteralPath $InstallPath)) {
-                    Remove-Item -LiteralPath $InstallPath -Recurse -Force
+                $failure = $_.Exception.Message
+                foreach ($name in $movedIn) {
+                    Remove-Item -LiteralPath (Join-Path $InstallPath $name) -Recurse -Force -ErrorAction SilentlyContinue
                 }
-                if (Test-Path -LiteralPath $backupPath) {
-                    Move-Item -LiteralPath $backupPath -Destination $InstallPath
+                foreach ($name in $movedOut) {
+                    Move-Item -LiteralPath (Join-Path $backupPath $name) -Destination $InstallPath -Force -ErrorAction SilentlyContinue
                 }
                 Add-Type -AssemblyName System.Windows.Forms
-                [System.Windows.Forms.MessageBox]::Show("GCPad could not finish the update. The previous version was restored.`n`n$($_.Exception.Message)", "GCPad updater") | Out-Null
+                [System.Windows.Forms.MessageBox]::Show("GCPad could not finish the update. The previous version was restored.`n`n$failure", "GCPad updater") | Out-Null
+                Start-Process -FilePath (Join-Path $InstallPath $ExecutableName) -WorkingDirectory $InstallPath
                 throw
             }
             """);
@@ -170,6 +190,8 @@ public sealed class BlazorMainForm : Form, IDialogHost
             UseShellExecute = false,
             CreateNoWindow = true,
             WindowStyle = ProcessWindowStyle.Hidden,
+            // Inheriting the app's working directory would hold the install folder open.
+            WorkingDirectory = Path.GetTempPath(),
         };
         startInfo.ArgumentList.Add("-NoProfile");
         startInfo.ArgumentList.Add("-ExecutionPolicy");
