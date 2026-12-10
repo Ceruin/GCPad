@@ -143,11 +143,11 @@ public sealed class BlazorMainForm : Form, IDialogHost
             $ErrorActionPreference = 'Stop'
             Wait-Process -Id $ProcessId -ErrorAction SilentlyContinue
 
-            # Files stay locked for a few seconds after exit (WebView2 helpers, antivirus).
+            # Files stay locked for a while after exit (WebView2 helpers, antivirus scans).
             function Invoke-WithRetry([scriptblock]$Action) {
                 for ($attempt = 1; ; $attempt++) {
                     try { & $Action; return }
-                    catch { if ($attempt -ge 40) { throw }; Start-Sleep -Milliseconds 500 }
+                    catch { if ($attempt -ge 120) { throw }; Start-Sleep -Milliseconds 500 }
                 }
             }
 
@@ -167,8 +167,6 @@ public sealed class BlazorMainForm : Form, IDialogHost
                     Invoke-WithRetry { Move-Item -LiteralPath $item.FullName -Destination $InstallPath }
                     $movedIn += $item.Name
                 }
-                Start-Process -FilePath (Join-Path $InstallPath $ExecutableName) -WorkingDirectory $InstallPath
-                try { Remove-Item -LiteralPath $StagingRoot -Recurse -Force } catch { }
             }
             catch {
                 $failure = $_.Exception.Message
@@ -181,8 +179,10 @@ public sealed class BlazorMainForm : Form, IDialogHost
                 Add-Type -AssemblyName System.Windows.Forms
                 [System.Windows.Forms.MessageBox]::Show("GCPad could not finish the update. The previous version was restored.`n`n$failure", "GCPad updater") | Out-Null
                 Start-Process -FilePath (Join-Path $InstallPath $ExecutableName) -WorkingDirectory $InstallPath
-                throw
+                exit 1
             }
+            Start-Process -FilePath (Join-Path $InstallPath $ExecutableName) -WorkingDirectory $InstallPath
+            try { Remove-Item -LiteralPath $StagingRoot -Recurse -Force } catch { }
             """);
 
         ProcessStartInfo startInfo = new("powershell.exe")
