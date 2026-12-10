@@ -18,7 +18,9 @@ namespace GCPad.Services;
 public sealed class GcBleController : IDisposable
 {
     private const int DiscoveryAttempts = 4;
-    private static readonly TimeSpan DiscoveryTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan DiscoveryTimeout = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan LinkOpenTimeout = TimeSpan.FromSeconds(15);
+    private const int LinkPollMs = 100;
 
     private BluetoothLEDevice? _device;
     private GattSession? _gattSession;
@@ -83,7 +85,7 @@ public sealed class GcBleController : IDisposable
         _device.ConnectionStatusChanged += OnConnectionStatusChanged;
         RequestLowLatencyConnection();
 
-        await KeepLinkOpenAsync();
+        await KeepLinkOpenAsync(onStatus);
 
         GattDeviceServicesResult? servicesResult = await DiscoverServicesAsync(onStatus);
         if (servicesResult is null)
@@ -98,9 +100,9 @@ public sealed class GcBleController : IDisposable
 
         foreach (var service in servicesResult.Services)
         {
-            var charsResult = await service.GetCharacteristicsAsync(BluetoothCacheMode.Uncached);
-            if (charsResult.Status != GattCommunicationStatus.Success)
-                charsResult = await service.GetCharacteristicsAsync(BluetoothCacheMode.Cached);
+            var charsResult = await service.GetCharacteristicsAsync(BluetoothCacheMode.Cached);
+            if (charsResult.Status != GattCommunicationStatus.Success || charsResult.Characteristics.Count == 0)
+                charsResult = await service.GetCharacteristicsAsync(BluetoothCacheMode.Uncached);
             if (charsResult.Status != GattCommunicationStatus.Success)
                 continue;
             var chars = charsResult.Characteristics.ToList();
@@ -202,7 +204,7 @@ public sealed class GcBleController : IDisposable
     /// Without it Windows can drop an unbonded link mid-discovery, which happens most
     /// when the PC is offline and its online device-info lookup stalls.
     /// </summary>
-    private async Task KeepLinkOpenAsync()
+    private async Task KeepLinkOpenAsync(Action<string> onStatus)
     {
         try
         {
@@ -212,12 +214,20 @@ public sealed class GcBleController : IDisposable
         catch (Exception)
         {
             _gattSession = null;
+            return;
         }
+
+        // Asking for services before the link is up is what made discovery fail
+        // intermittently; Bleak (the upstream app's BLE library) waits for Active too.
+        onStatus("Opening link…");
+        DateTime deadline = DateTime.UtcNow + LinkOpenTimeout;
+        while (_gattSession.SessionStatus != GattSessionStatus.Active && DateTime.UtcNow < deadline)
+            await Task.Delay(LinkPollMs);
     }
 
     /// <summary>
-    /// The first uncached pass often comes back Unreachable while Windows is still
-    /// setting the device up; a later pass, falling back to the cache, succeeds.
+    /// Alternates Windows' saved service list (instant once the controller has
+    /// connected before) with a live over-the-air lookup (needed the first time).
     /// </summary>
     private async Task<GattDeviceServicesResult?> DiscoverServicesAsync(Action<string> onStatus)
     {
@@ -225,7 +235,7 @@ public sealed class GcBleController : IDisposable
         for (int attempt = 1; attempt <= DiscoveryAttempts; attempt++)
         {
             onStatus(attempt == 1 ? "Discovering services…" : $"Discovering services… (try {attempt} of {DiscoveryAttempts})");
-            BluetoothCacheMode mode = attempt <= 2 ? BluetoothCacheMode.Uncached : BluetoothCacheMode.Cached;
+            BluetoothCacheMode mode = attempt % 2 == 1 ? BluetoothCacheMode.Cached : BluetoothCacheMode.Uncached;
             try
             {
                 var result = await _device!.GetGattServicesAsync(mode).AsTask().WaitAsync(DiscoveryTimeout);
